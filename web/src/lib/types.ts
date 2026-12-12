@@ -1,0 +1,160 @@
+/** Response shapes of the Swiggy Bell API. Money is integer paise; times are ISO strings. */
+
+export type Lane = 'L1' | 'L2' | 'L3';
+export type Role = 'rider' | 'kitchen_staff' | 'attendant' | 'campus_admin' | 'college_admin' | 'ops_admin';
+export type Temperature = 'hot' | 'cold' | 'frozen' | 'ambient';
+export type OrderStatus =
+  | 'pending_payment' | 'open' | 'locked' | 'packed' | 'in_transit' | 'at_handover' | 'collected' | 'last_bite' | 'refunded' | 'expired';
+export type RunStatus = 'scheduled' | 'open' | 'locked' | 'dispatched' | 'at_handover' | 'closed' | 'cancelled';
+
+export interface OtpRequest { sent: boolean; expiresInSeconds: number; devCode?: string }
+export interface LoginResult {
+  token: string; isNew: boolean; needsLocation: boolean;
+  user: { id: string; name: string; phone: string; campusId: string | null; defaultHandoverPointId: string | null; roles: Role[] };
+}
+
+export interface Me {
+  id: string; name: string; phone: string; type: 'student' | 'staff' | 'visitor';
+  campus: { id: string; name: string } | null;
+  pickupPoint: { id: string; name: string; lane: Lane } | null;
+  creditBalancePaise: number;
+}
+
+export interface CampusListItem { id: string; code: string; name: string; city: string }
+export interface PickupPoint {
+  id: string; name: string; type: string; lane: Lane; block: string | null; hasFreezer: boolean; womenOnly: boolean;
+}
+export interface Campus {
+  id: string; code: string; name: string; city: string; mode: string; language: string;
+  lanes: { lane: Lane; enabled: boolean }[];
+  pickupPoints: PickupPoint[];
+  kitchens: { id: string; name: string; type: string; opensAt: string | null; closesAt: string | null }[];
+  upcoming: { kind: string; label: string; startDate: string; endDate: string }[];
+}
+
+export interface RunSummary {
+  id: string; name: string; lane: Lane; serviceDate: string; status: RunStatus;
+  orderBy: string; readyAt: string; windowEndAt: string; womenOnly: boolean; placesLeft: number; canOrder: boolean;
+}
+export interface MenuItem {
+  id: string; name: string; category: string; pricePaise: number; temperature: Temperature; isLight: boolean; featured: boolean;
+  kitchenId: string; kitchenName: string; kitchenType: string;
+}
+export interface RunDetail extends RunSummary {
+  menu: MenuItem[];
+  pickupPoints: { id: string; name: string; type: string; hasFreezer: boolean; womenOnly: boolean; kitchenId: string | null }[];
+}
+export interface SnapResult { run: RunSummary | null; alternative: string; snappedFrom: string }
+export interface Activity { ordersAtYourPoint: number; topDish: string | null }
+
+export interface OrderInput {
+  runId: string; handoverPointId?: string; shareLinkCode?: string; useCredits?: boolean;
+  items: { menuItemId: string; quantity: number }[];
+}
+export interface Quote {
+  run: { id: string; name: string; lane: Lane; readyAt: string; windowEndAt: string; orderBy: string };
+  pickupPoint: { id: string; name: string };
+  kitchen: { id: string; name: string };
+  lines: { menuItemId: string; name: string; quantity: number; unitPricePaise: number; kitchen: string }[];
+  foodPaise: number; feePaise: number; creditUsedPaise: number; totalPaise: number; onDemandFeePaise: number; youSavePaise: number;
+  notes: string[];
+}
+export interface GatewayPayment {
+  provider: string; providerOrderId: string; amountPaise: number;
+  checkout: { receipt?: string; upiIntent?: string; confirmUrl?: string; key?: string; order_id?: string; amount?: number; currency?: string; paidByCredit?: boolean };
+}
+export interface OrderView {
+  id: string; bagCode: string; status: OrderStatus; lane: Lane;
+  run: { id: string; name: string; orderBy: string; readyAt: string; windowEndAt: string };
+  pickupPoint: { id: string; name: string }; kitchen: { id: string; name: string };
+  groupOrder: boolean; isHost: boolean;
+  items: { name: string; quantity: number; unitPricePaise: number }[];
+  packages: { label: string; temperature: Temperature; status: string }[];
+  receipt: {
+    foodPaise: number; feePaise: number; creditUsedPaise: number; totalPaise: number; paidAt: string | null; payment: string | null;
+    refunds: { amountPaise: number; reason: string; status: string }[];
+    creditsEarned: { amountPaise: number; reason: string }[];
+  };
+  leavingAt: string | null; expectedArrivalAt: string | null; collectedAt: string | null; collectedBySomeoneElse: boolean;
+}
+export interface CreatedOrder { order: OrderView; payment: GatewayPayment }
+export interface OrderListItem {
+  id: string; bagCode: string; status: OrderStatus; lane: Lane; run: string; kitchen: string; pickupPoint: string;
+  readyAt: string; windowEndAt: string; totalPaise: number; createdAt: string;
+}
+export interface DelegateCode { bagCode: string; delegateCode: string; validUntil: string; maxAttempts: number }
+export interface CollectResult { bagCode: string; collectedAt: string; how: string }
+
+export interface ShareLinkCreated { code: string; url: string; run: string; kitchen: string; pickupPoint: string; orderBy: string }
+export interface ShareLinkView {
+  code: string; status: string; host: string; youAreHost: boolean;
+  run: { id: string; name: string; orderBy: string; readyAt: string; windowEndAt: string };
+  kitchen: string; pickupPoint: string;
+  members: { name: string; paid: boolean }[];
+  paidMembers: number; hostFreeAt: number; hostRidesFree: boolean;
+  menu: MenuItem[];
+}
+
+export interface LastBiteListing { id: string; pricePaise: number; listedAt: string; items: string[] }
+export interface Credits { balancePaise: number; entries: { amountPaise: number; reason: string; orderId: string | null; at: string }[] }
+export interface SavingsPeriod { orders: number; feesPaidPaise: number; onDemandFeesPaise: number; savedPaise: number }
+export interface Savings { thisMonth: SavingsPeriod; allTime: SavingsPeriod }
+export interface Notification { id: string; kind: string; body: string; at: string; orderId: string | null }
+
+// ---- Partner ----
+export interface RunSheet {
+  batchKitchenId: string; kitchen: string; run: string; lane: Lane; pickupPoint: string; status: string;
+  lockAt: string; packBy: string; readyAt: string;
+  sheet: null | {
+    version: number; lockedAt: string; orderCount: number; bagCodes: string[];
+    lines: { item: string; temperature: Temperature; quantity: number }[];
+  };
+}
+export interface PackResult { batchKitchenId: string; packages: number; packedAt: string; late: boolean }
+export interface RiderAssignment {
+  assignmentId: string; run: string; vehicleType: 'bike' | 'auto'; orderCount: number;
+  kitchen: { name: string; rideMinutes: number }; deliverTo: string; pickUpBy: string; atDeskBy: string; batchStatus: string;
+  containers: { code: string; temperature: Temperature }[]; departedAt: string | null; arrivedAt: string | null;
+}
+export interface DeskBatch {
+  batchId: string; run: string; pickupPoint: string; readyAt: string; windowEndAt: string; arrivedAt: string | null; readySentAt: string | null;
+}
+export interface DeskBags { bags: { bagCode: string; status: OrderStatus }[]; counts: Record<string, number> }
+export interface ArrivalResult { alreadyArrived: boolean; outOfRange: number; credited: number; packages?: number; readySent?: number }
+
+export interface MonthlyReport {
+  month: string; delivered: number; collected: number; last_bite: number; refunded: number; food_paise: number; fee_paise: number;
+  avg_basket_paise: number; people: number; group_orders: number;
+  byLane: { lane: Lane; runs: number; orders: number }[];
+  onTime: { batches: number; at_point_by_t: number; ready_in_window: number; pct: number | null };
+  probes: { readings: number; out_of_range: number };
+  creditsIssued: { issued_paise: number; count: number };
+  failedDeliveries: number;
+  payouts: { attendantPaise: number; hostelFundPaise: number };
+}
+export interface KitchenOnTime {
+  kitchen: string; type: string; batches: number; packed_on_time: number; late_notices: number; avg_minutes_late: number;
+  probe_failures: number; onTimePct: number | null;
+}
+export interface DensityRow {
+  id: string; name: string; type: string; block: string | null; orders: number; runs: number; people: number; ordersPerRun: number; proposal: string | null;
+}
+export interface WasteRow {
+  run: string; lane: Lane; delivered: number; last_bite_listed: number; last_bite_sold: number; wasted: number; wasted_food_paise: number;
+}
+export interface PayoutRow { pickup_point: string; attendants: string | null; orders: number; payout_paise: number }
+export interface BagTrace {
+  order: { id: string; bag_code: string; status: string; lane: Lane; run: string; service_date: string; ready_at: string; pickup_point: string; kitchen: string };
+  events: { type: string; occurred_at: string; actor: string | null; meta: Record<string, unknown> | null }[];
+  lastScan: { type: string; occurred_at: string } | null;
+}
+export interface AdminRunSummary {
+  run: { id: string; name: string; lane: Lane; status: RunStatus; ready_at: string; lock_at: string; capacity: number; campus: string };
+  statuses: { status: OrderStatus; n: number }[];
+  kitchens: { kitchen: string; pickup_point: string; status: string; packed_at: string | null; arrived_at: string | null; bags: number }[];
+}
+export interface Schedule {
+  id: string; name: string; lane: Lane; readyTime: string; lockOffsetMin: number; windowMin: number; daysOfWeek: number[];
+  examOnly: boolean; womenOnly: boolean; capacity: number; active: boolean; menu: { id: string; name: string }[];
+}
+export type TickResult = Record<string, number>;

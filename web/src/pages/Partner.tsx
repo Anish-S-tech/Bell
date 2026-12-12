@@ -1,0 +1,348 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ChefHat, Bike, Building2, Landmark, Cpu, Thermometer, Plus, Trash2, ArrowRight, Search, Power, RefreshCw, TriangleAlert } from 'lucide-react';
+import { CardSkeletons, Empty, ErrorState, Img, PageHeader, Sheet, Spinner, StatusPill, TempTag, useNow } from '../components/ui';
+import { api } from '../lib/api';
+import { dishImage, img, kitchenImage } from '../lib/images';
+import { countdown, dateTime, istDate, LANE_SHORT, rupees, time, titleCase } from '../lib/format';
+import { useAuth } from '../state/auth';
+import { useToast } from '../state/toast';
+import type { DeskBatch, Lane, RunSheet } from '../lib/types';
+
+type Tab = 'kitchen' | 'rider' | 'desk' | 'college' | 'ops';
+const TABS: { id: Tab; label: string; icon: typeof ChefHat; roles: string[] }[] = [
+  { id: 'kitchen', label: 'Kitchen', icon: ChefHat, roles: ['kitchen_staff'] },
+  { id: 'rider', label: 'Rider', icon: Bike, roles: ['rider'] },
+  { id: 'desk', label: 'Desk', icon: Building2, roles: ['attendant'] },
+  { id: 'college', label: 'College', icon: Landmark, roles: ['campus_admin', 'college_admin'] },
+  { id: 'ops', label: 'Ops', icon: Cpu, roles: [] },
+];
+
+export default function Partner() {
+  const { roles } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const isOps = roles.includes('ops_admin');
+  const tabs = TABS.filter((t) => (t.id === 'ops' ? isOps : isOps || t.roles.some((r) => roles.includes(r as never))));
+  const tab = (tabs.find((t) => t.id === params.get('tab'))?.id ?? tabs[0]?.id) as Tab | undefined;
+  const [date, setDate] = useState(istDate());
+
+  if (!tab) return <div className="page narrow"><PageHeader title="Partner tools" back="/account" /><Empty title="No partner role" text="This account is not a kitchen, rider, desk or college account." /></div>;
+  return (
+    <div className="page partner">
+      <div className="container">
+        <PageHeader title="Partner tools" sub={roles.map(titleCase).join(' · ')} back="/account"
+          right={['kitchen', 'rider', 'desk'].includes(tab) ? <input type="date" className="input input-date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Service date" /> : undefined} />
+        <div className="seg seg-scroll">
+          {tabs.map((t) => <button key={t.id} className={tab === t.id ? 'on' : ''} onClick={() => setParams({ tab: t.id })}><t.icon size={16} /> {t.label}</button>)}
+        </div>
+        {tab === 'kitchen' && <KitchenTab date={date} />}
+        {tab === 'rider' && <RiderTab date={date} />}
+        {tab === 'desk' && <DeskTab date={date} />}
+        {tab === 'college' && <CollegeTab />}
+        {tab === 'ops' && <OpsTab />}
+      </div>
+    </div>
+  );
+}
+
+// ---------------- Kitchen ----------------
+function KitchenTab({ date }: { date: string }) {
+  const q = useQuery({ queryKey: ['sheets', date], queryFn: () => api.runSheets(date), refetchInterval: 30_000 });
+  if (q.error) return <ErrorState error={q.error} retry={() => q.refetch()} />;
+  if (q.isLoading) return <CardSkeletons n={2} />;
+  if (!q.data?.length) return <Empty image={img('thali')} title="No run sheets for this date" text="Sheets arrive here when a run locks." />;
+  return <div className="grid-partner">{q.data.map((s) => <SheetCard key={s.batchKitchenId} s={s} />)}</div>;
+}
+function SheetCard({ s }: { s: RunSheet }) {
+  const toast = useToast();
+  const qc = useQueryClient();
+  const now = useNow(15_000);
+  const [hot, setHot] = useState('');
+  const [cold, setCold] = useState('');
+  const [busy, setBusy] = useState(false);
+  const canPack = !!s.sheet && ['sheet_sent', 'late'].includes(s.status);
+  const split = (v: string) => v.split(/[\s,]+/).map((x) => x.trim().toUpperCase()).filter(Boolean);
+  const pack = async () => {
+    setBusy(true);
+    try {
+      const r = await api.pack(s.batchKitchenId, { ...(split(hot).length ? { hotContainerCodes: split(hot) } : {}), ...(split(cold).length ? { coldContainerCodes: split(cold) } : {}) });
+      if (r.late) toast.error(new Error(`Packed ${r.packages} packages, after the pack-by time.`)); else toast.ok(`Packed ${r.packages} packages on time`);
+      qc.invalidateQueries({ queryKey: ['sheets'] });
+    } catch (e) { toast.error(e); } finally { setBusy(false); }
+  };
+  const late = new Date(s.packBy).getTime() < now && canPack;
+  return (
+    <article className="card pcard">
+      <div className="pcard-head">
+        <Img src={kitchenImage(s.kitchen)} alt="" className="pcard-thumb" />
+        <div className="grow"><b>{s.run}</b><small className="block muted">{s.kitchen} → {s.pickupPoint}</small></div>
+        <StatusPill s={s.status} />
+      </div>
+      <div className="pcard-times">
+        <span className={late ? 'bad' : ''}>Pack by <b>{time(s.packBy)}</b>{canPack && ` · ${late ? 'late' : countdown(s.packBy, now)}`}</span>
+        <span>Ready <b>{time(s.readyAt)}</b></span>
+      </div>
+      {s.sheet ? (<>
+        <ul className="kds">
+          {s.sheet.lines.map((l) => (
+            <li key={l.item}><Img src={dishImage(l.item)} alt="" /><span className="grow">{l.item}<TempTag t={l.temperature} /></span><b>×{l.quantity}</b></li>
+          ))}
+        </ul>
+        <details className="bags-detail"><summary>{s.sheet.orderCount} bags · sheet v{s.sheet.version}</summary><div className="bag-chips">{s.sheet.bagCodes.map((b) => <span key={b} className="mono">{b}</span>)}</div></details>
+        {canPack && (<>
+          {s.lane === 'L2' && (
+            <div className="two-col">
+              <label><span className="label">Hot crate codes</span><input className="input" value={hot} onChange={(e) => setHot(e.target.value)} placeholder="KIT-HC-30" /></label>
+              <label><span className="label">Cold box codes</span><input className="input" value={cold} onChange={(e) => setCold(e.target.value)} placeholder="KIT-CB-15" /></label>
+            </div>
+          )}
+          <button className="btn btn-block" onClick={pack} disabled={busy}>{busy ? <Spinner /> : 'Mark packed and sealed'}</button>
+        </>)}
+      </>) : <p className="muted small">The sheet appears when the run locks at {time(s.lockAt)}.</p>}
+    </article>
+  );
+}
+
+// ---------------- Rider ----------------
+function RiderTab({ date }: { date: string }) {
+  const q = useQuery({ queryKey: ['trips', date], queryFn: () => api.riderAssignments(date), refetchInterval: 30_000 });
+  const toast = useToast();
+  const qc = useQueryClient();
+  const act = async (fn: () => Promise<unknown>, msg: string) => { try { await fn(); toast.ok(msg); qc.invalidateQueries({ queryKey: ['trips'] }); } catch (e) { toast.error(e); } };
+  if (q.error) return <ErrorState error={q.error} retry={() => q.refetch()} />;
+  if (q.isLoading) return <CardSkeletons n={2} />;
+  if (!q.data?.length) return <Empty image={img('chai')} title="No trips on this date" text="Trips are booked when a run locks." />;
+  return <div className="grid-partner">{q.data.map((a) => (
+    <article key={a.assignmentId} className="card pcard">
+      <div className="pcard-head"><div className="grow"><b>{a.run}</b><small className="block muted">{titleCase(a.vehicleType)} · {a.orderCount} orders</small></div><StatusPill s={a.batchStatus} /></div>
+      <div className="route">
+        <div><Img src={kitchenImage(a.kitchen.name)} alt="" /><b>{a.kitchen.name}</b><small>Pick up by {time(a.pickUpBy)}</small></div>
+        <ArrowRight size={20} className="muted" />
+        <div><Img src={img('thali')} alt="" /><b>{a.deliverTo}</b><small>At desk by {time(a.atDeskBy)}</small></div>
+      </div>
+      {a.containers.length > 0 && <div className="bag-chips">{a.containers.map((c) => <span key={c.code} className="mono"><TempTag t={c.temperature} /> {c.code}</span>)}</div>}
+      <p className="muted small mono">Trip {a.assignmentId.slice(0, 8)}</p>
+      <div className="row-gap">
+        {a.departedAt ? <span className="pill pill-ok">Left kitchen {time(a.departedAt)}</span>
+          : <button className="btn grow" onClick={() => act(() => api.pickup(a.assignmentId), 'Picked up. Ride safe!')}>Picked up from kitchen</button>}
+        {a.arrivedAt && <button className="btn btn-outline grow" onClick={() => act(() => api.leaveDesk(a.assignmentId), 'Marked as left the desk')}>Left the desk</button>}
+      </div>
+    </article>
+  ))}</div>;
+}
+
+// ---------------- Desk ----------------
+function DeskTab({ date }: { date: string }) {
+  const q = useQuery({ queryKey: ['desk', date], queryFn: () => api.deskBatches(date), refetchInterval: 30_000 });
+  const [sel, setSel] = useState<DeskBatch | null>(null);
+  if (q.error) return <ErrorState error={q.error} retry={() => q.refetch()} />;
+  if (q.isLoading) return <CardSkeletons n={2} />;
+  if (!q.data?.length) return <Empty image={img('idli')} title="No deliveries on this date" />;
+  return (
+    <div className="grid-partner">
+      {q.data.map((b) => (
+        <button key={b.batchId} className={`card pcard pcard-btn ${sel?.batchId === b.batchId ? 'on' : ''}`} onClick={() => setSel(b)}>
+          <div className="pcard-head"><div className="grow"><b>{b.run}</b><small className="block muted">{b.pickupPoint}</small></div>{b.arrivedAt ? <span className="pill pill-ok">Arrived {time(b.arrivedAt)}</span> : <span className="pill pill-muted">Expected</span>}</div>
+          <div className="pcard-times"><span>Ready <b>{time(b.readyAt)}–{time(b.windowEndAt)}</b></span>{b.readySentAt && <span className="ok">“Ready” sent</span>}</div>
+        </button>
+      ))}
+      <Sheet open={!!sel} onClose={() => setSel(null)} title={sel ? `${sel.run} · ${sel.pickupPoint}` : ''}>{sel && <DeskBatchDetail b={sel} date={date} />}</Sheet>
+    </div>
+  );
+}
+function DeskBatchDetail({ b, date }: { b: DeskBatch; date: string }) {
+  const toast = useToast();
+  const qc = useQueryClient();
+  const bags = useQuery({ queryKey: ['bags', b.batchId], queryFn: () => api.deskBags(b.batchId), refetchInterval: 20_000 });
+  // Ops can see trips; attendants can't, so they type the trip id from the rider's phone.
+  const trips = useQuery({ queryKey: ['trips', date], queryFn: () => api.riderAssignments(date), retry: false });
+  const mine = useMemo(() => (trips.data ?? []).filter((t) => t.run === b.run && t.deliverTo === b.pickupPoint), [trips.data, b]);
+  const [va, setVa] = useState('');
+  const [probes, setProbes] = useState<{ code: string; temp: string }[]>([{ code: '', temp: '' }]);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const t = mine.find((x) => !x.arrivedAt) ?? mine[0];
+    if (t && !va) { setVa(t.assignmentId); if (t.containers.length) setProbes(t.containers.map((c) => ({ code: c.code, temp: c.temperature === 'hot' ? '65' : '4' }))); }
+  }, [mine]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const scanIn = async () => {
+    setBusy(true);
+    try {
+      const r = await api.arrival(b.batchId, { vehicleAssignmentId: va.trim(), probes: probes.filter((p) => p.code && p.temp !== '').map((p) => ({ containerCode: p.code.trim().toUpperCase(), temperatureC: Number(p.temp) })) });
+      if (r.alreadyArrived) toast.ok('Already scanned in');
+      else if (r.outOfRange) toast.error(new Error(`${r.outOfRange} container(s) out of range; ${r.credited} customers credited.`));
+      else toast.ok(`Scanned in. ${r.readySent ? `“Ready” sent to ${r.readySent}.` : '“Ready” goes out at the ready time.'}`);
+      qc.invalidateQueries({ queryKey: ['bags', b.batchId] }); qc.invalidateQueries({ queryKey: ['desk'] });
+    } catch (e) { toast.error(e); } finally { setBusy(false); }
+  };
+
+  return (<>
+    {bags.data && (<>
+      <div className="chips-row">{Object.entries(bags.data.counts).map(([k, v]) => <span key={k} className="chip">{titleCase(k)}: <b>{v}</b></span>)}</div>
+      <div className="bag-grid">{bags.data.bags.map((x) => <span key={x.bagCode} className={`bag-cell st-${x.status}`} title={titleCase(x.status)}>{x.bagCode}</span>)}</div>
+    </>)}
+    {!b.arrivedAt && (<>
+      <h3 className="section-title"><Thermometer size={18} /> Delivery arrived</h3>
+      {mine.length > 0 ? (
+        <select className="input" value={va} onChange={(e) => setVa(e.target.value)} aria-label="Trip">{mine.map((t) => <option key={t.assignmentId} value={t.assignmentId}>{t.kitchen.name} · {titleCase(t.vehicleType)} · {t.orderCount} orders</option>)}</select>
+      ) : (<><label className="label" htmlFor="va">Trip ID (from the rider's app)</label><input id="va" className="input mono" value={va} onChange={(e) => setVa(e.target.value)} /></>)}
+      <span className="label">Probe readings (°C)</span>
+      {probes.map((p, i) => (
+        <div key={i} className="probe-row">
+          <input className="input mono" placeholder="Container code" value={p.code} onChange={(e) => setProbes(probes.map((x, j) => (j === i ? { ...x, code: e.target.value } : x)))} />
+          <input className="input" inputMode="decimal" placeholder="°C" value={p.temp} onChange={(e) => setProbes(probes.map((x, j) => (j === i ? { ...x, temp: e.target.value } : x)))} />
+          <button className="icon-btn" aria-label="Remove" onClick={() => setProbes(probes.filter((_, j) => j !== i))}><Trash2 size={16} /></button>
+        </div>
+      ))}
+      <button className="link" onClick={() => setProbes([...probes, { code: '', temp: '' }])}><Plus size={14} /> Add container</button>
+      <button className="btn btn-block" style={{ marginTop: 12 }} onClick={scanIn} disabled={busy || !va.trim()}>{busy ? <Spinner /> : 'Scan delivery in'}</button>
+    </>)}
+  </>);
+}
+
+// ---------------- College ----------------
+function CollegeTab() {
+  const { me } = useAuth();
+  const campuses = useQuery({ queryKey: ['campuses'], queryFn: api.campuses });
+  const [cid, setCid] = useState<string>();
+  const campusId = cid ?? me?.campus?.id ?? campuses.data?.[0]?.id;
+  const month = istDate().slice(0, 7);
+  const today = istDate();
+  const toast = useToast();
+  const qc = useQueryClient();
+  const profile = useQuery({ queryKey: ['campus', campusId], queryFn: () => api.campus(campusId!), enabled: !!campusId });
+  const monthly = useQuery({ queryKey: ['monthly', campusId, month], queryFn: () => api.monthly(campusId!, month), enabled: !!campusId });
+  const onTime = useQuery({ queryKey: ['ontime', campusId], queryFn: () => api.onTime(campusId!), enabled: !!campusId });
+  const density = useQuery({ queryKey: ['density', campusId], queryFn: () => api.density(campusId!), enabled: !!campusId });
+  const runs = useQuery({ queryKey: ['adminRuns', campusId, today], queryFn: () => api.adminRuns(campusId!, today), enabled: !!campusId });
+  const schedules = useQuery({ queryKey: ['schedules', campusId], queryFn: () => api.schedules(campusId!), enabled: !!campusId });
+  const payouts = useQuery({ queryKey: ['payouts', campusId, month], queryFn: () => api.payouts(campusId!, month), enabled: !!campusId });
+  const waste = useQuery({ queryKey: ['waste', campusId, today], queryFn: () => api.waste(campusId!, today), enabled: !!campusId });
+  const [cancel, setCancel] = useState<{ id: string; name: string } | null>(null);
+  const [reason, setReason] = useState('');
+  const [bag, setBag] = useState('');
+  const trace = useQuery({ queryKey: ['trace', bag], queryFn: () => api.traceBag(bag), enabled: false, retry: false });
+
+  const setLane = async (lane: Lane, enabled: boolean) => {
+    try { await api.setLane(campusId!, lane, enabled); toast.ok(`${LANE_SHORT[lane]} ${enabled ? 'on' : 'paused'} from the next run`); qc.invalidateQueries({ queryKey: ['campus'] }); } catch (e) { toast.error(e); }
+  };
+  const doCancel = async () => {
+    if (!cancel) return;
+    try { const r = await api.cancelRun(cancel.id, reason); toast.ok(`Run cancelled; ${r.refundedOrders} orders refunded`); setCancel(null); setReason(''); qc.invalidateQueries({ queryKey: ['adminRuns'] }); } catch (e) { toast.error(e); }
+  };
+  const toggleSchedule = async (id: string, active: boolean) => {
+    try { await api.updateSchedule(campusId!, id, { active }); qc.invalidateQueries({ queryKey: ['schedules'] }); toast.ok(active ? 'Schedule resumed' : 'Schedule paused'); } catch (e) { toast.error(e); }
+  };
+
+  const m = monthly.data;
+  return (<>
+    {(campuses.data?.length ?? 0) > 1 && (
+      <div className="chips-row">{campuses.data!.map((c) => <button key={c.id} className={`chip chip-btn ${c.id === campusId ? 'on' : ''}`} onClick={() => setCid(c.id)}>{c.name}</button>)}</div>
+    )}
+    <section className="kpis">
+      {m ? (<>
+        <div className="kpi"><small>Delivered this month</small><b>{m.delivered}</b><span>{m.people} people · {m.group_orders} group orders</span></div>
+        <div className="kpi"><small>Ready in window</small><b>{m.onTime.pct ?? '—'}%</b><span>{m.onTime.ready_in_window}/{m.onTime.batches} hostel batches</span></div>
+        <div className="kpi"><small>Food sold</small><b>{rupees(m.food_paise)}</b><span>avg basket {rupees(m.avg_basket_paise)}</span></div>
+        <div className="kpi"><small>Probe failures</small><b>{m.probes.out_of_range}</b><span>of {m.probes.readings} readings</span></div>
+        <div className="kpi"><small>Last-Bite</small><b>{m.last_bite}</b><span>{m.refunded} refunded</span></div>
+        <div className="kpi"><small>Hostel fund</small><b>{rupees(m.payouts.hostelFundPaise)}</b><span>attendants {rupees(m.payouts.attendantPaise)}</span></div>
+      </>) : <CardSkeletons n={1} />}
+    </section>
+
+    <div className="grid-partner">
+      <section className="card">
+        <h3><Power size={18} /> Services</h3>
+        <p className="muted small">Pausing takes effect from the next run.</p>
+        {profile.data?.lanes.map((l) => (
+          <label key={l.lane} className="row-between toggle-row"><span><b>{LANE_SHORT[l.lane]}</b> <small className="muted">{l.lane}</small></span>
+            <input type="checkbox" className="switch" checked={l.enabled} onChange={(e) => setLane(l.lane, e.target.checked)} /></label>
+        ))}
+      </section>
+
+      <section className="card">
+        <h3>Today's runs</h3>
+        {runs.data?.length ? runs.data.map((r) => (
+          <div key={r.run.id} className="ledger-row">
+            <span className="grow"><b>{r.run.name}</b><small className="block muted">{time(r.run.ready_at)} · {r.statuses.reduce((a, s) => a + s.n, 0)} orders · {titleCase(r.run.status)}</small></span>
+            {!['closed', 'cancelled'].includes(r.run.status) && <button className="btn btn-sm btn-ghost bad" onClick={() => setCancel({ id: r.run.id, name: r.run.name })}>Cancel</button>}
+          </div>
+        )) : <p className="muted small">No runs today.</p>}
+      </section>
+
+      <section className="card">
+        <h3>Kitchen on-time (hostel runs)</h3>
+        {onTime.data?.map((k) => (
+          <div key={k.kitchen} className="bar-row">
+            <span className="bar-label">{k.kitchen}</span>
+            <span className="bar"><span style={{ width: `${k.onTimePct ?? 0}%` }} className={(k.onTimePct ?? 0) < 90 ? 'bar-warn' : ''} /></span>
+            <b>{k.onTimePct ?? '—'}%</b>
+          </div>
+        ))}
+      </section>
+
+      <section className="card">
+        <h3>Pickup point demand</h3>
+        {density.data?.slice(0, 8).map((p) => (
+          <div key={p.id} className="ledger-row"><span className="grow"><b>{p.name}</b><small className="block muted">{p.orders} orders · {p.ordersPerRun}/run{p.proposal ? ` · ${p.proposal}` : ''}</small></span>{p.proposal && <TriangleAlert size={16} className="warn" />}</div>
+        ))}
+      </section>
+
+      <section className="card">
+        <h3>Run schedules</h3>
+        {schedules.data?.map((s) => (
+          <label key={s.id} className="row-between toggle-row"><span><b>{s.name}</b><small className="block muted">{LANE_SHORT[s.lane]} · {s.readyTime.slice(0, 5)} · {s.capacity} places{s.examOnly ? ' · exams' : ''}</small></span>
+            <input type="checkbox" className="switch" checked={s.active} onChange={(e) => toggleSchedule(s.id, e.target.checked)} /></label>
+        ))}
+      </section>
+
+      <section className="card">
+        <h3>Desk payouts · {month}</h3>
+        {payouts.data?.length ? payouts.data.map((p) => <div key={p.pickup_point} className="ledger-row"><span className="grow"><b>{p.pickup_point}</b><small className="block muted">{p.attendants ?? '—'} · {p.orders} orders</small></span><b>{rupees(p.payout_paise)}</b></div>) : <p className="muted small">No payouts yet.</p>}
+        <h3 style={{ marginTop: 16 }}>Waste today</h3>
+        {waste.data?.map((w) => <div key={w.run} className="ledger-row"><span className="grow"><b>{w.run}</b><small className="block muted">{w.delivered} delivered · {w.last_bite_listed} Last-Bite · {w.last_bite_sold} sold</small></span><b className={w.wasted ? 'bad' : ''}>{w.wasted} wasted</b></div>)}
+      </section>
+
+      <section className="card span-2">
+        <h3><Search size={18} /> Trace a bag</h3>
+        <form className="row-gap" onSubmit={(e) => { e.preventDefault(); if (bag.trim()) trace.refetch(); }}>
+          <input className="input mono grow" value={bag} onChange={(e) => setBag(e.target.value.toUpperCase().trim())} placeholder="Bag code" aria-label="Bag code" />
+          <button className="btn" disabled={!bag || trace.isFetching}>{trace.isFetching ? <Spinner /> : 'Trace'}</button>
+        </form>
+        {trace.error && <p className="bad small">{(trace.error as Error).message}</p>}
+        {trace.data && (<>
+          <p className="small"><b>{trace.data.order.kitchen}</b> → {trace.data.order.pickup_point} · {trace.data.order.run} · <StatusPill s={trace.data.order.status} /></p>
+          <ol className="trace">{trace.data.events.map((e, i) => <li key={i}><b>{titleCase(e.type)}</b><small>{dateTime(e.occurred_at)}{e.actor ? ` · ${e.actor}` : ''}</small></li>)}</ol>
+        </>)}
+      </section>
+    </div>
+
+    <Sheet open={!!cancel} onClose={() => setCancel(null)} title={`Cancel ${cancel?.name ?? ''}?`}
+      footer={<button className="btn btn-block btn-danger" disabled={reason.trim().length < 3} onClick={doCancel}>Cancel run and refund everyone</button>}>
+      <p className="muted">Every paid order on this run is refunded and used credit is returned. This cannot be undone.</p>
+      <label className="label" htmlFor="reason">Reason (shown to students)</label>
+      <input id="reason" className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Heavy rain on campus" maxLength={200} />
+    </Sheet>
+  </>);
+}
+
+// ---------------- Ops ----------------
+function OpsTab() {
+  const toast = useToast();
+  const qc = useQueryClient();
+  const [last, setLast] = useState<Record<string, number> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const tick = async () => {
+    setBusy(true);
+    try { setLast(await api.tick()); qc.invalidateQueries(); toast.ok('Scheduler ran'); } catch (e) { toast.error(e); } finally { setBusy(false); }
+  };
+  return (
+    <section className="card ops">
+      <h3><Cpu size={18} /> Scheduler</h3>
+      <p className="muted">Runs every 30 seconds by itself. Run it now to move runs along: create, open, expire unpaid, lock, flag late kitchens, send “Ready”, reminders, Last-Bite and messages.</p>
+      <button className="btn" onClick={tick} disabled={busy}>{busy ? <Spinner /> : <><RefreshCw size={18} /> Run scheduler now</>}</button>
+      {last && <div className="kpis kpis-sm">{Object.entries(last).map(([k, v]) => <div key={k} className="kpi"><small>{titleCase(k)}</small><b>{v}</b></div>)}</div>}
+    </section>
+  );
+}

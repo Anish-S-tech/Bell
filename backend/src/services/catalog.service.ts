@@ -1,0 +1,194 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, notInArray, or, sql } from 'drizzle-orm';
+import type { Db, Tx } from '../db/client';
+import {
+  campuses, campusBlocks, handoverPoints, kitchens, laneSwitches, menuItems, orderItems, orders, pricingRules,
+  runMenuItems, runs, campusCalendar,
+} from '../db/schema';
+import { CLOCK, Clock, DB } from '../common/tokens';
+import { notFound } from '../common/errors';
+import { DEFAULT_RULES, FeeRule } from '../domain/pricing';
+import { istAt, istDate } from '../domain/time';
+
+type Lane = 'L1' | 'L2' | 'L3';
+
+/** Statuses that hold a place on a run. */
+export const LIVE_ORDER = ['pending_payment', 'open', 'locked', 'packed', 'in_transit', 'at_handover', 'collected', 'last_bite'] as const;
+
+/** Which handover point types serve each lane. */
+export const LANE_POINT_TYPES: Record<Lane, string[]> = {
+  L1: ['N1_canteen_shelf', 'N4_inside_outlet'],
+  L2: ['N2_drop_desk'],
+  L3: ['N3_restaurant_counter'],
+};
+
+@Injectable()
+export class CatalogService {
+  constructor(@Inject(DB) private db: Db, @Inject(CLOCK) private clock: Clock) {}
+
+  listCampuses() {
+    return this.db.select({ id: campuses.id, code: campuses.code, name: campuses.name, city: campuses.city })
+      .from(campuses).where(eq(campuses.active, true)).orderBy(campuses.name);
+  }
+
+  /** What a user sees after choosing a college: lanes, pickup points and kitchens. */
+  async campusProfile(campusId: string) {
+    const campus = await this.db.query.campuses.findFirst({ where: eq(campuses.id, campusId) });
+    if (!campus) throw notFound('Campus');
+    const [lanes, blocks, points, ks, calendar] = await Promise.all([
+      this.db.select().from(laneSwitches).where(eq(laneSwitches.campusId, campusId)),
+      this.db.select().from(campusBlocks).where(eq(campusBlocks.campusId, campusId)),
+      this.db.select().from(handoverPoints).where(and(eq(handoverPoints.campusId, campusId), eq(handoverPoints.active, true))).orderBy(handoverPoints.name),
+      this.db.select({ id: kitchens.id, name: kitchens.name, type: kitchens.type, opensAt: kitchens.opensAt, closesAt: kitchens.closesAt })
+        .from(kitchens).where(and(eq(kitchens.campusId, campusId), eq(kitchens.active, true), eq(kitchens.whitelisted, true))),
+      this.db.select().from(campusCalendar).where(and(eq(campusCalendar.campusId, campusId), gte(campusCalendar.endDate, istDate(this.clock.now())))),
+    ]);
+    const blockName = new Map(blocks.map((b) => [b.id, b.name]));
+    return {
+      id: campus.id, code: campus.code, name: campus.name, city: campus.city, mode: campus.mode, language: campus.language,
+      lanes: (['L1', 'L2', 'L3'] as Lane[]).map((l) => ({ lane: l, enabled: lanes.find((x) => x.lane === l)?.enabled ?? false })),
+      pickupPoints: points.map((p) => ({
+        id: p.id, name: p.name, type: p.type, lane: p.lane, block: p.blockId ? blockName.get(p.blockId) : null,
+        hasFreezer: p.hasFreezer, womenOnly: p.womenOnly,
+      })),
+      kitchens: ks,
+      upcoming: calendar.map((c) => ({ kind: c.kind, label: c.label, startDate: c.startDate, endDate: c.endDate })),
+    };
+  }
+
+  async laneEnabled(tx: Tx, campusId: string, lane: Lane): Promise<boolean> {
+    const [row] = await tx.select().from(laneSwitches).where(and(eq(laneSwitches.campusId, campusId), eq(laneSwitches.lane, lane)));
+    return row?.enabled ?? false; // Principle 14: unknown permission equals off.
+  }
+
+  async isExamDay(tx: Tx, campusId: string, date: string): Promise<boolean> {
+    const [row] = await tx.select({ id: campusCalendar.id }).from(campusCalendar)
+      .where(and(eq(campusCalendar.campusId, campusId), eq(campusCalendar.kind, 'exam'), lte(campusCalendar.startDate, date), gte(campusCalendar.endDate, date)))
+      .limit(1);
+    return !!row;
+  }
+
+  async placesTaken(tx: Tx, runId: string): Promise<number> {
+    const [r] = await tx.select({ n: sql<number>`count(*)::int` }).from(orders)
+      .where(and(eq(orders.runId, runId), inArray(orders.status, [...LIVE_ORDER])));
+    return r.n;
+  }
+
+  /** Runs a user can order on now, with places left. */
+  async listRuns(campusId: string, opts: { date?: string; lane?: Lane }) {
+    const now = this.clock.now();
+    const conds = [eq(runs.campusId, campusId)];
+    if (opts.lane) conds.push(eq(runs.lane, opts.lane));
+    if (opts.date) conds.push(eq(runs.serviceDate, opts.date));
+    else conds.push(gt(runs.windowEndAt, now));
+    const list = await this.db.select().from(runs).where(and(...conds)).orderBy(asc(runs.readyAt)).limit(50);
+    const taken = list.length
+      ? await this.db.select({ runId: orders.runId, n: sql<number>`count(*)::int` }).from(orders)
+        .where(and(inArray(orders.runId, list.map((r) => r.id)), inArray(orders.status, [...LIVE_ORDER]))).groupBy(orders.runId)
+      : [];
+    const takenBy = new Map(taken.map((t) => [t.runId, t.n]));
+    return list.map((r) => this.runView(r, takenBy.get(r.id) ?? 0, now));
+  }
+
+  runView(r: typeof runs.$inferSelect, taken: number, now: Date) {
+    return {
+      id: r.id, name: r.name, lane: r.lane, serviceDate: r.serviceDate, status: r.status,
+      orderBy: r.lockAt, readyAt: r.readyAt, windowEndAt: r.windowEndAt, womenOnly: r.womenOnly,
+      placesLeft: Math.max(0, r.capacity - taken), canOrder: r.status === 'open' && now < r.lockAt && taken < r.capacity,
+    };
+  }
+
+  /** Run detail with its Run Menu. */
+  async runDetail(runId: string) {
+    const run = await this.db.query.runs.findFirst({ where: eq(runs.id, runId) });
+    if (!run) throw notFound('Run');
+    const items = await this.db.select({
+      id: menuItems.id, name: menuItems.name, category: menuItems.category, pricePaise: menuItems.pricePaise,
+      temperature: menuItems.temperature, isLight: menuItems.isLight, featured: runMenuItems.featured,
+      kitchenId: kitchens.id, kitchenName: kitchens.name, kitchenType: kitchens.type,
+    }).from(runMenuItems)
+      .innerJoin(menuItems, eq(menuItems.id, runMenuItems.menuItemId))
+      .innerJoin(kitchens, eq(kitchens.id, menuItems.kitchenId))
+      .where(and(eq(runMenuItems.runId, runId), eq(runMenuItems.available, true), eq(menuItems.active, true),
+        eq(menuItems.whitelisted, true), eq(kitchens.whitelisted, true), eq(kitchens.active, true)))
+      .orderBy(desc(runMenuItems.featured), asc(menuItems.pricePaise));
+    const points = await this.db.select({ id: handoverPoints.id, name: handoverPoints.name, type: handoverPoints.type, hasFreezer: handoverPoints.hasFreezer, womenOnly: handoverPoints.womenOnly, kitchenId: handoverPoints.kitchenId })
+      .from(handoverPoints)
+      .where(and(eq(handoverPoints.campusId, run.campusId), eq(handoverPoints.active, true), inArray(handoverPoints.type, LANE_POINT_TYPES[run.lane] as any)));
+    const taken = await this.placesTaken(this.db, runId);
+    return {
+      ...this.runView(run, taken, this.clock.now()),
+      menu: items,
+      pickupPoints: points.filter((p) => !run.womenOnly || p.womenOnly),
+    };
+  }
+
+  /**
+   * Time-snap (SS-2): put a chosen time on the nearest run with space; if that one is full,
+   * the next later run with space. The alternative is normal Swiggy, now.
+   */
+  async snap(campusId: string, lane: Lane, preferred: Date, tx: Tx = this.db) {
+    const now = this.clock.now();
+    const candidates = await tx.select().from(runs)
+      .where(and(eq(runs.campusId, campusId), eq(runs.lane, lane), inArray(runs.status, ['scheduled', 'open']), gt(runs.lockAt, now)))
+      .orderBy(asc(runs.readyAt)).limit(20);
+    const withSpace: { run: typeof runs.$inferSelect; taken: number }[] = [];
+    for (const run of candidates) {
+      const taken = await this.placesTaken(tx, run.id);
+      withSpace.push({ run, taken });
+    }
+    const nearest = [...withSpace].sort((a, b) => Math.abs(+a.run.readyAt - +preferred) - Math.abs(+b.run.readyAt - +preferred))[0];
+    let chosen = nearest && nearest.taken < nearest.run.capacity ? nearest : undefined;
+    if (!chosen && nearest) chosen = withSpace.find((x) => x.run.readyAt > nearest.run.readyAt && x.taken < x.run.capacity);
+    return {
+      run: chosen ? this.runView(chosen.run, chosen.taken, now) : null,
+      alternative: 'Order on normal Swiggy now',
+      snappedFrom: preferred,
+    };
+  }
+
+  /** Fee rule for a campus and lane on a date: campus override first, then the default. */
+  async feeRule(tx: Tx, campusId: string, lane: Lane, date: string): Promise<FeeRule> {
+    const rows = await tx.select().from(pricingRules)
+      .where(and(eq(pricingRules.lane, lane), or(eq(pricingRules.campusId, campusId), isNull(pricingRules.campusId)),
+        lte(pricingRules.effectiveFrom, date), or(isNull(pricingRules.effectiveTo), gte(pricingRules.effectiveTo, date))));
+    const best = rows.find((r) => r.campusId === campusId) ?? rows.find((r) => r.campusId === null);
+    if (!best) return DEFAULT_RULES[lane];
+    return {
+      lane, percentBp: best.percentBp, minFeePaise: best.minFeePaise, maxFeePaise: best.maxFeePaise,
+      hostFreeMinMembers: best.hostFreeMinMembers, smallItemPricePaise: best.smallItemPricePaise,
+      smallItemMinBasketPaise: best.smallItemMinBasketPaise, onDemandFeePaise: best.onDemandFeePaise,
+    };
+  }
+
+  /**
+   * Activity at a pickup point for a run: counts and the top dish, never names (SYS-072).
+   */
+  async pointActivity(runId: string, handoverPointId: string) {
+    const rows = await this.db.select({ name: orderItems.nameSnapshot, qty: sql<number>`sum(${orderItems.quantity})::int`, n: sql<number>`count(distinct ${orders.id})::int` })
+      .from(orders).innerJoin(orderItems, eq(orderItems.orderId, orders.id))
+      .innerJoin(runs, eq(runs.id, orders.runId))
+      .where(and(eq(orders.runId, runId), notInArray(orders.status, ['pending_payment', 'expired', 'refunded']),
+        sql`${orders.batchId} in (select id from delivery_batches where run_id = ${runId} and handover_point_id = ${handoverPointId})`))
+      .groupBy(orderItems.nameSnapshot).orderBy(desc(sql`sum(${orderItems.quantity})`));
+    const [count] = await this.db.select({ n: sql<number>`count(*)::int` }).from(orders)
+      .where(and(eq(orders.runId, runId), notInArray(orders.status, ['pending_payment', 'expired', 'refunded']),
+        sql`${orders.batchId} in (select id from delivery_batches where run_id = ${runId} and handover_point_id = ${handoverPointId})`));
+    return { ordersAtYourPoint: count.n, topDish: rows[0]?.name ?? null };
+  }
+
+  /** Is the campus canteen open at this instant? Used for SYS-061 (outside food never competes). */
+  async canteenCategoriesOpenAt(tx: Tx, campusId: string, at: Date): Promise<Set<string>> {
+    const canteens = await tx.select().from(kitchens).where(and(eq(kitchens.campusId, campusId), eq(kitchens.type, 'canteen'), eq(kitchens.active, true)));
+    const cats = new Set<string>();
+    const date = istDate(at);
+    for (const c of canteens) {
+      if (!c.opensAt || !c.closesAt) continue;
+      if (at >= istAt(date, c.opensAt) && at < istAt(date, c.closesAt)) {
+        const items = await tx.selectDistinct({ category: menuItems.category }).from(menuItems).where(and(eq(menuItems.kitchenId, c.id), eq(menuItems.active, true)));
+        items.forEach((i) => cats.add(i.category));
+      }
+    }
+    return cats;
+  }
+}

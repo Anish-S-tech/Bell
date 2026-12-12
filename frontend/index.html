@@ -1,0 +1,910 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bell Test App</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f2f2f5,#0e0f12);--card:light-dark(#ffffff,#1a1c21);--ink:light-dark(#1b1e24,#eceef2);--mute:light-dark(#686b78,#9a9eab);--line:light-dark(#e9e9eb,#2a2d35);--or:#fc8019;--or2:light-dark(#fff1e6,#3a2412);--ok:light-dark(#1ba672,#3fd39a);--ok2:light-dark(#e7f7f0,#12301f);--bad:light-dark(#e23744,#ff6b76);--bad2:light-dark(#fdecee,#3a1519);--logbg:light-dark(#16181d,#0a0b0e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Plus Jakarta Sans",system-ui,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+code,.mono{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:12.5px}
+.shell{display:grid;grid-template-columns:minmax(0,460px) minmax(0,1fr);height:100%;justify-content:center}
+.app{position:relative;background:var(--bg);height:100%;overflow:hidden;display:flex;flex-direction:column;border-right:1px solid var(--line)}
+.view{flex:1;overflow-y:auto;padding-bottom:90px}
+.top{position:sticky;top:0;z-index:5;background:var(--card);padding:14px 16px 12px;border-bottom:1px solid var(--line);padding-top:max(14px,env(safe-area-inset-top))}
+.top h1{font-size:20px;font-weight:800;margin:0;letter-spacing:-.01em}
+.top .sub{color:var(--mute);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.addr{display:flex;align-items:center;gap:10px;cursor:pointer;background:none;border:0;padding:0;text-align:left;width:100%}
+.addr .pin{width:30px;height:30px;flex:none;color:var(--or)}
+.back{display:flex;align-items:center;gap:10px}
+.back button{border:0;background:none;font-size:22px;padding:0 4px;cursor:pointer;line-height:1}
+.pad{padding:14px 16px}
+.card{background:var(--card);border-radius:16px;padding:14px;margin:12px 16px;box-shadow:0 1px 0 var(--line)}
+.card h3{margin:0 0 4px;font-size:16px;font-weight:700}
+.muted{color:var(--mute);font-size:13px}
+.row{display:flex;align-items:center;gap:10px;justify-content:space-between}
+.row>*:first-child{flex:1}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;padding:3px 8px;border-radius:20px;background:var(--line);white-space:nowrap}
+.chip.or{background:var(--or2);color:var(--or)}.chip.ok{background:var(--ok2);color:var(--ok)}.chip.bad{background:var(--bad2);color:var(--bad)}
+.btn{border:0;border-radius:12px;padding:12px 16px;font-weight:700;cursor:pointer;background:var(--or);color:#fff;min-height:44px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.ghost{background:var(--card);color:var(--or);border:1.5px solid var(--or)}
+.btn.plain{background:var(--line);color:var(--ink)}
+.btn.sm{padding:7px 12px;min-height:34px;font-size:13px;border-radius:9px}
+.btn.wide{width:100%}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+label.f{display:block;font-size:13px;font-weight:600;margin:10px 0 4px;color:var(--mute)}
+input.i,select.i,textarea.i{width:100%;padding:11px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--card);font-size:16px}
+input.i:focus,select.i:focus,textarea.i:focus{outline:none;border-color:var(--or)}
+textarea.i{font-family:"JetBrains Mono",monospace;font-size:13px;min-height:90px}
+.seg{display:flex;gap:8px;overflow-x:auto;padding:12px 16px 2px}
+.seg button{flex:none;border:1.5px solid var(--line);background:var(--card);border-radius:20px;padding:7px 14px;font-weight:600;font-size:13.5px;cursor:pointer}
+.seg button.on{border-color:var(--or);background:var(--or2);color:var(--or)}
+.seg button:disabled{opacity:.45}
+.hero{margin:12px 16px;border-radius:18px;padding:16px;background:linear-gradient(135deg,#fc8019,#ff5d2a);color:#fff}
+.hero h2{margin:0;font-size:22px;font-weight:800;letter-spacing:-.01em}
+.hero p{margin:4px 0 0;opacity:.92;font-size:13.5px}
+.run{display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;align-items:start;cursor:pointer}
+.clock{background:var(--or2);color:var(--or);border-radius:14px;text-align:center;padding:8px 2px;font-weight:800;font-size:15px;line-height:1.1}
+.clock small{display:block;font-size:10.5px;font-weight:600;opacity:.8}
+.sect{padding:16px 16px 4px;font-weight:800;font-size:17px}
+.item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:14px 0;border-bottom:1px dashed var(--line)}
+.item:last-child{border-bottom:0}
+.item .n{font-weight:700}
+.item .p{font-weight:600;margin-top:2px}
+.dot{display:inline-block;width:12px;height:12px;border:1.5px solid;border-radius:3px;position:relative;vertical-align:-1px;margin-right:6px}
+.dot::after{content:"";position:absolute;inset:2px;border-radius:50%;background:currentColor}
+.hot{color:#d4442e}.cold{color:#1f7ae0}.frozen{color:#6b4ce6}.ambient{color:#8a7b5e}
+.add{width:96px;height:38px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ok);font-weight:800;cursor:pointer;box-shadow:0 2px 6px #0001}
+.step{display:flex;width:96px;height:38px;border-radius:10px;background:var(--ok);color:#fff;align-items:center;justify-content:space-between;font-weight:800}
+.step button{border:0;background:none;color:#fff;font-size:18px;width:32px;height:100%;cursor:pointer}
+.cartbar{position:absolute;left:12px;right:12px;bottom:74px;z-index:6;background:var(--ok);color:#fff;border-radius:14px;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;font-weight:700;cursor:pointer;border:0;width:auto}
+.nav{position:absolute;left:0;right:0;bottom:0;z-index:7;background:var(--card);border-top:1px solid var(--line);display:grid;grid-auto-flow:column;grid-auto-columns:1fr;padding-bottom:env(safe-area-inset-bottom)}
+.nav button{border:0;background:none;padding:9px 2px 10px;font-size:11.5px;font-weight:600;color:var(--mute);cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px}
+.nav button svg{width:22px;height:22px}
+.nav button.on{color:var(--or)}
+.bill div{display:flex;justify-content:space-between;padding:4px 0}
+.bill .tot{border-top:1px solid var(--line);margin-top:6px;padding-top:10px;font-weight:800;font-size:16px}
+.save{background:var(--ok2);color:var(--ok);border-radius:10px;padding:9px 12px;font-weight:700;font-size:13.5px;margin-top:10px}
+.bag{text-align:center;border:2px dashed var(--or);border-radius:16px;padding:16px;background:var(--or2)}
+.bag b{display:block;font:800 34px/1.1 "JetBrains Mono",monospace;letter-spacing:.06em;color:var(--or)}
+.track{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin:12px 0 4px}
+.track span{height:6px;border-radius:3px;background:var(--line)}
+.track span.on{background:var(--ok)}
+.tracklbl{display:flex;justify-content:space-between;font-size:11px;color:var(--mute)}
+.modal{position:absolute;inset:0;z-index:20;background:#0008;display:flex;align-items:flex-end}
+.sheet{background:var(--card);width:100%;border-radius:20px 20px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));max-height:88%;overflow-y:auto}
+.toast{position:absolute;left:16px;right:16px;top:16px;z-index:30;padding:12px 14px;border-radius:12px;font-weight:600;font-size:14px;box-shadow:0 6px 20px #0003}
+.toast.err{background:var(--bad);color:#fff}.toast.okk{background:var(--ok);color:#fff}
+.quick{display:flex;flex-wrap:wrap;gap:6px}
+.quick button{border:1px solid var(--line);background:var(--card);border-radius:20px;padding:6px 10px;font-size:12.5px;cursor:pointer}
+.quick button b{font-weight:700}
+.empty{text-align:center;color:var(--mute);padding:30px 16px}
+pre.json{background:var(--bg);border-radius:10px;padding:10px;overflow:auto;max-height:340px;margin:8px 0 0;font:12px/1.45 "JetBrains Mono",monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+table.t{width:100%;border-collapse:collapse;font-size:12.5px}
+table.t th,table.t td{border-bottom:1px solid var(--line);padding:6px 4px;text-align:left;vertical-align:top}
+.scroll{overflow-x:auto}
+.log{background:var(--logbg);color:#d8dbe2;display:flex;flex-direction:column;height:100%;overflow:hidden}
+.log header{padding:14px 16px;border-bottom:1px solid #ffffff14;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.log header h2{margin:0;font-size:15px}
+.log header button{background:#ffffff14;border:0;color:#d8dbe2;border-radius:8px;padding:6px 10px;cursor:pointer;font-size:12.5px}
+.log .list{overflow-y:auto;flex:1}
+.log details{border-bottom:1px solid #ffffff10}
+.log summary{padding:9px 16px;cursor:pointer;display:grid;grid-template-columns:58px minmax(0,1fr) auto;gap:8px;align-items:center;font:12.5px "JetBrains Mono",monospace;list-style:none}
+.log summary::-webkit-details-marker{display:none}
+.log .m{font-weight:600}.log .GET{color:#5bd6a0}.log .POST{color:#ff9d4d}.log .PATCH{color:#f2c94c}.log .PUT{color:#c792ea}
+.log .s2{color:#5bd6a0}.log .s4,.log .s0{color:#ff6b76}.log .s5{color:#ff6b76}
+.log .path{overflow-wrap:anywhere}
+.log pre{margin:0;padding:6px 16px 12px;font:11.5px/1.5 "JetBrains Mono",monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:#b9bdc8;max-height:420px;overflow:auto}
+.log .lbl{padding:4px 16px 0;font-size:11px;color:#8a8f9c}
+.logfab{display:none}
+@media(max-width:900px){
+.shell{grid-template-columns:minmax(0,1fr)}
+.app{border-right:0}
+.log{position:fixed;inset:0;z-index:50}
+.log[hidden]{display:none!important}
+.logfab{display:block;position:fixed;right:12px;top:calc(12px + env(safe-area-inset-top));z-index:40;background:#16181d;color:#fff;border:0;border-radius:20px;padding:7px 12px;font:600 12px "JetBrains Mono",monospace;cursor:pointer;box-shadow:0 4px 12px #0004}
+}
+@media(min-width:901px){.log[hidden]{display:flex!important}.closelog{display:none}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="app" id="app">
+    <div class="view" id="view"></div>
+    <div id="cartbar"></div>
+    <nav class="nav" id="nav"></nav>
+    <div id="overlay"></div>
+  </div>
+  <aside class="log" id="log" hidden>
+    <header><h2>API log <span id="logcount" style="color:#8a8f9c;font-weight:400"></span></h2><div><button id="clearlog">Clear</button> <button class="closelog" id="closelog">Close</button></div></header>
+    <div class="list" id="loglist"><p style="padding:16px;color:#8a8f9c">Every request the app makes shows here, with its status, time and full response.</p></div>
+  </aside>
+</div>
+<button class="logfab" id="logfab">API log</button>
+
+<script>
+{
+// ---------- helpers ----------
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const rs = (p) => '₹' + ((p ?? 0) / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+const TZ = 'Asia/Kolkata';
+const tm = (d) => d ? new Date(d).toLocaleTimeString('en-IN', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }) : '—';
+const dt = (d) => d ? new Date(d).toLocaleString('en-IN', { timeZone: TZ, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—';
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date());
+const until = (d) => { const m = Math.round((new Date(d) - Date.now()) / 60000); if (m <= 0) return 'closed'; return m < 60 ? `${m} min left` : `${Math.floor(m / 60)}h ${m % 60}m left`; };
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('bell.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('bell.' + k, JSON.stringify(v)); } catch {} },
+};
+const ICON = {
+  home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
+  bag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 8h14l-1 13H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>',
+  bite: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>',
+  user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>',
+  staff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5h8v2"/></svg>',
+  api: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg>',
+  pin: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6a2.5 2.5 0 0 1 0 5.5z"/></svg>',
+};
+
+// ---------- state ----------
+const S = {
+  // Served by the backend at /app/: call the same server. Opened as a file: localhost:3000.
+  api: store.get('api', location.protocol.startsWith('http') && location.pathname.startsWith('/app') ? location.origin : 'http://localhost:3000'),
+  token: store.get('token', null),
+  me: null, roles: store.get('roles', []), campus: null,
+  lane: store.get('lane', 'L2'),
+  cart: store.get('cart', { runId: null, items: {}, pointId: null, shareCode: '', useCredits: true }),
+  menuCache: {}, // runId -> run detail
+  otp: null, staffTab: null, deskBatch: null,
+};
+// Remembered ids for the API console.
+const CTX = store.get('ctx', { today: today(), month: today().slice(0, 7), lane: 'L2' });
+const remember = (o) => { Object.entries(o).forEach(([k, v]) => { if (v) CTX[k] = v; }); store.set('ctx', CTX); };
+const LOG = [];
+
+// ---------- API ----------
+async function api(method, path, body) {
+  const t0 = performance.now();
+  const e = { method, path, body, at: new Date() };
+  let json = null;
+  try {
+    const res = await fetch(S.api.replace(/\/$/, '') + path, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...(S.token ? { Authorization: 'Bearer ' + S.token } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await res.text();
+    try { json = text ? JSON.parse(text) : null; } catch { json = text; }
+    e.status = res.status;
+  } catch {
+    e.status = 0;
+    json = { code: 'network', message: `Cannot reach ${S.api}. Is the backend running (npm run dev)?` };
+  }
+  e.ms = Math.round(performance.now() - t0);
+  e.res = json;
+  LOG.unshift(e); if (LOG.length > 150) LOG.pop();
+  renderLog();
+  if (!e.status || e.status >= 400) {
+    let msg = json?.message ?? `HTTP ${e.status}`;
+    if (Array.isArray(msg)) msg = msg.join('; ');
+    const err = new Error(msg); err.code = json?.code; err.status = e.status; err.body = json;
+    if (e.status === 401 && S.token && !path.startsWith('/auth')) { logout(); }
+    throw err;
+  }
+  return json;
+}
+
+function toast(msg, ok) {
+  const el = document.createElement('div');
+  el.className = 'toast ' + (ok ? 'okk' : 'err');
+  el.textContent = msg;
+  $('#app').appendChild(el);
+  setTimeout(() => el.remove(), ok ? 2200 : 4200);
+}
+async function safe(fn) {
+  try { return await fn(); }
+  catch (e) { toast((e.code ? `${e.code}: ` : '') + e.message); return undefined; }
+}
+
+// ---------- log panel ----------
+function renderLog() {
+  $('#logcount').textContent = LOG.length ? `· ${LOG.length}` : '';
+  $('#logfab').textContent = LOG.length ? `API log · ${LOG[0].status || 'ERR'}` : 'API log';
+  if (!LOG.length) { $('#loglist').innerHTML = '<p style="padding:16px;color:#8a8f9c">No requests yet.</p>'; return; }
+  $('#loglist').innerHTML = LOG.map((e, i) => `<details${i === 0 ? ' open' : ''}>
+    <summary><span class="m ${esc(e.method)}">${esc(e.method)}</span><span class="path">${esc(e.path)}</span><span class="s${String(e.status)[0]}">${e.status || 'ERR'} · ${e.ms}ms</span></summary>
+    ${e.body !== undefined ? `<div class="lbl">Request body</div><pre>${esc(JSON.stringify(e.body, null, 2))}</pre>` : ''}
+    <div class="lbl">Response · ${esc(e.at.toLocaleTimeString())}</div><pre>${esc(typeof e.res === 'string' ? e.res : JSON.stringify(e.res, null, 2))}</pre>
+  </details>`).join('');
+}
+$('#clearlog').onclick = () => { LOG.length = 0; renderLog(); };
+$('#logfab').onclick = () => { $('#log').hidden = false; };
+$('#closelog').onclick = () => { $('#log').hidden = true; };
+
+// ---------- auth ----------
+function setToken(t) { S.token = t; store.set('token', t); }
+function logout() { setToken(null); S.me = null; S.roles = []; store.set('roles', []); go('login'); }
+async function loadMe() {
+  S.me = await api('GET', '/me');
+  remember({ campusId: S.me.campus?.id, pointId: S.me.pickupPoint?.id });
+  if (S.me.campus && S.campus?.id !== S.me.campus.id) S.campus = await api('GET', `/campuses/${S.me.campus.id}`);
+  return S.me;
+}
+const isStaff = () => S.roles.length > 0;
+const hasRole = (...r) => S.roles.includes('ops_admin') || S.roles.some((x) => r.includes(x));
+
+// ---------- router ----------
+const routes = {};
+let current = '';
+function go(hash) { if (location.hash.slice(1) === hash) render(); else location.hash = hash; }
+window.addEventListener('hashchange', render);
+async function render() {
+  const h = location.hash.slice(1) || (S.token ? 'home' : 'login');
+  const [name, ...args] = h.split('/');
+  current = name;
+  if (!S.token && name !== 'login') return go('login');
+  const fn = routes[name] || routes.home;
+  $('#overlay').innerHTML = '';
+  renderNav(); renderCartBar();
+  const v = $('#view');
+  v.innerHTML = '<div class="empty">Loading…</div>';
+  try {
+    if (S.token && !S.me && name !== 'login') await loadMe();
+    if (S.me && (!S.me.campus || !S.me.pickupPoint) && !['setup', 'login', 'console', 'account'].includes(name)) return go('setup');
+    v.innerHTML = await fn(...args.map(decodeURIComponent));
+    v.scrollTop = 0;
+  } catch (e) {
+    v.innerHTML = `<div class="top"><h1>Something went wrong</h1></div><div class="card"><b>${esc(e.code || 'error')}</b><p>${esc(e.message)}</p><div class="btns"><button class="btn sm" data-a="reload">Try again</button><button class="btn sm plain" data-go="console">Open API console</button></div></div>`;
+  }
+  renderNav(); renderCartBar();
+  after[name]?.(...args);
+}
+const after = {};
+
+function renderNav() {
+  if (!S.token || current === 'login') { $('#nav').innerHTML = ''; return; }
+  const tabs = [['home', 'Bell', ICON.home], ['orders', 'Orders', ICON.bag], ['lastbite', 'Last-Bite', ICON.bite], ['account', 'Account', ICON.user]];
+  if (isStaff()) tabs.push(['staff', 'Staff', ICON.staff]);
+  tabs.push(['console', 'API', ICON.api]);
+  const map = { run: 'home', cart: 'home', group: 'home', order: 'orders', setup: 'account' };
+  const on = map[current] || current;
+  $('#nav').innerHTML = tabs.map(([k, l, i]) => `<button data-go="${k}" class="${on === k ? 'on' : ''}">${i}${l}</button>`).join('');
+}
+function cartCount() { return Object.values(S.cart.items).reduce((a, b) => a + b, 0); }
+function cartFood() {
+  const run = S.menuCache[S.cart.runId]; if (!run) return 0;
+  return Object.entries(S.cart.items).reduce((s, [id, q]) => s + (run.menu.find((m) => m.id === id)?.pricePaise ?? 0) * q, 0);
+}
+function renderCartBar() {
+  const n = cartCount();
+  if (!n || !['home', 'run', 'group'].includes(current)) { $('#cartbar').innerHTML = ''; return; }
+  $('#cartbar').innerHTML = `<button class="cartbar" data-go="cart"><span>${n} item${n > 1 ? 's' : ''} | ${rs(cartFood())}</span><span>View cart ›</span></button>`;
+}
+const saveCart = () => { store.set('cart', S.cart); renderCartBar(); };
+
+// ---------- shared bits ----------
+const top = (title, sub, back) => `<div class="top">${back ? `<div class="back"><button data-back="${esc(back)}" aria-label="Back">‹</button><div style="flex:1"><h1>${esc(title)}</h1>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div></div>` : `<h1>${esc(title)}</h1>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}`}</div>`;
+const statusChip = (s) => {
+  const cls = { open: 'or', locked: 'or', packed: 'or', in_transit: 'or', at_handover: 'ok', collected: 'ok', pending_payment: '', last_bite: 'bad', refunded: 'bad', expired: 'bad', cancelled: 'bad', scheduled: '', closed: '' }[s] ?? '';
+  return `<span class="chip ${cls}">${esc(String(s).replace(/_/g, ' '))}</span>`;
+};
+const tempDot = (t) => `<span class="dot ${esc(t)}" title="${esc(t)}"></span>`;
+function table(rows) {
+  if (!Array.isArray(rows) || !rows.length || typeof rows[0] !== 'object') return `<pre class="json">${esc(JSON.stringify(rows, null, 2))}</pre>`;
+  const cols = Object.keys(rows[0]);
+  const cell = (v) => v && typeof v === 'object' ? esc(JSON.stringify(v)) : esc(v);
+  return `<div class="scroll"><table class="t"><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${cols.map((c) => `<td>${cell(r[c])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+
+// ---------- LOGIN ----------
+const QUICK = [
+  ['9000010001', 'Student'], ['9000010002', 'Student 2'], ['9000099999', 'Ops admin (all roles)'], ['9000110013', 'Kitchen: Bowl Theory'],
+  ['9000110003', 'Rider'], ['9000110009', 'Warden desk'], ['9000110007', 'Cauvery desk'], ['9000110001', 'Campus lead'], ['9000110002', 'Dean'],
+];
+routes.login = async () => `
+  <div class="hero" style="margin-top:20px"><h2>Bell</h2><p>Order before the cut-off, pay your own share, collect at a known time and place. Test app for the Swiggy Bell 9.2 API.</p></div>
+  <div class="card">
+    <label class="f" for="apiurl">API server</label>
+    <div class="row"><input class="i" id="apiurl" value="${esc(S.api)}"><button class="btn sm plain" data-a="health">Check</button></div>
+    <div class="muted" id="healthmsg" style="margin-top:6px"></div>
+  </div>
+  <div class="card">
+    <h3>Log in with your phone</h3>
+    <label class="f" for="phone">Mobile number</label>
+    <input class="i" id="phone" inputmode="numeric" maxlength="10" placeholder="10-digit mobile" value="${esc(S.otp?.phone ?? '')}">
+    <div id="otpbox" ${S.otp ? '' : 'hidden'}>
+      <label class="f" for="otp">OTP</label>
+      <input class="i" id="otp" inputmode="numeric" maxlength="6" value="${esc(S.otp?.devCode ?? '')}">
+      <label class="f" for="nm">Your name (new users)</label>
+      <input class="i" id="nm" placeholder="Optional">
+    </div>
+    <div class="btns"><button class="btn wide" data-a="${S.otp ? 'verify' : 'otp'}">${S.otp ? 'Verify and continue' : 'Get OTP'}</button></div>
+    <p class="muted">Outside production the OTP is always 123456.</p>
+  </div>
+  <div class="card"><h3>Seeded accounts</h3><p class="muted" style="margin:0 0 8px">One tap logs in.</p>
+    <div class="quick">${QUICK.map(([p, l]) => `<button data-a="quick" data-phone="${p}"><b>${esc(l)}</b> ${p}</button>`).join('')}</div></div>`;
+
+async function doLogin(phone, code, name) {
+  const r = await api('POST', '/auth/otp/verify', { phone, code, ...(name ? { name } : {}) });
+  setToken(r.token);
+  S.roles = r.user.roles || []; store.set('roles', S.roles);
+  S.otp = null; S.me = null;
+  remember({ userId: r.user.id });
+  toast(r.isNew ? 'Welcome to Bell' : `Logged in as ${r.user.name}`, true);
+  go(r.needsLocation ? 'setup' : 'home');
+}
+
+// ---------- SETUP (college + pickup point) ----------
+routes.setup = async () => {
+  const campuses = await api('GET', '/campuses');
+  const cid = S.setupCampus || S.me?.campus?.id || campuses[0]?.id;
+  const prof = cid ? await api('GET', `/campuses/${cid}`) : null;
+  S.setupCampus = cid;
+  const pts = prof?.pickupPoints ?? [];
+  const sel = S.me?.pickupPoint?.id;
+  return top('Where do you collect?', 'Pick your college and pickup point', S.me?.pickupPoint ? 'account' : '') + `
+  <div class="card">
+    <label class="f" for="nm2">Name</label><input class="i" id="nm2" value="${esc(S.me?.name ?? '')}">
+    <label class="f" for="utype">I am</label>
+    <select class="i" id="utype">${['student', 'staff', 'visitor'].map((t) => `<option ${S.me?.type === t ? 'selected' : ''}>${t}</option>`).join('')}</select>
+    <label class="f" for="campus">College</label>
+    <select class="i" id="campus" data-change="campus">${campuses.map((c) => `<option value="${esc(c.id)}" ${c.id === cid ? 'selected' : ''}>${esc(c.name)}, ${esc(c.city)}</option>`).join('')}</select>
+  </div>
+  <div class="sect">Pickup point</div>
+  <div class="card">${pts.map((p) => `<label class="row" style="padding:8px 0;border-bottom:1px solid var(--line);cursor:pointer">
+     <span><b>${esc(p.name)}</b><br><span class="muted">${esc(p.lane)} · ${esc(p.type.replace(/_/g, ' '))}${p.hasFreezer ? ' · freezer' : ''}${p.womenOnly ? ' · women only' : ''}</span></span>
+     <input type="radio" name="pt" value="${esc(p.id)}" ${p.id === sel ? 'checked' : ''}></label>`).join('') || '<div class="muted">No pickup points</div>'}</div>
+  <div class="pad"><button class="btn wide" data-a="savesetup">Save</button></div>`;
+};
+
+// ---------- HOME ----------
+const LANES = [['L1', 'Canteen'], ['L2', 'Hostel desk'], ['L3', 'Outing']];
+routes.home = async () => {
+  const c = S.campus;
+  const runs = await api('GET', `/campuses/${c.id}/runs?lane=${S.lane}`);
+  if (runs[0]) remember({ runId: runs[0].id });
+  const enabled = Object.fromEntries(c.lanes.map((l) => [l.lane, l.enabled]));
+  return `<div class="top"><button class="addr" data-go="setup"><span class="pin">${ICON.pin}</span><span style="min-width:0"><h1>${esc(S.me.pickupPoint?.name ?? 'Choose pickup point')} ▾</h1><div class="sub">${esc(c.name)}</div></span></button></div>
+  <div class="seg">${LANES.map(([l, n]) => `<button data-a="lane" data-lane="${l}" class="${S.lane === l ? 'on' : ''}" ${enabled[l] ? '' : 'disabled title="Switched off by the college"'}>${n}${enabled[l] ? '' : ' (off)'}</button>`).join('')}</div>
+  ${S.me.creditBalancePaise > 0 ? `<div class="card row" style="background:var(--ok2)"><span><b style="color:var(--ok)">${rs(S.me.creditBalancePaise)} Bell credit</b><br><span class="muted">Used automatically at checkout</span></span></div>` : ''}
+  <div class="card">
+    <h3>Want food at a time?</h3><p class="muted" style="margin:0">We put you on the nearest run with space.</p>
+    <div class="row" style="margin-top:8px"><input class="i" type="time" id="snaptime" value="22:00"><button class="btn sm" data-a="snap">Find run</button></div>
+    <div id="snapres"></div>
+  </div>
+  <div class="sect">${enabled[S.lane] ? `Runs · ${LANES.find((l) => l[0] === S.lane)[1]}` : 'This lane is switched off'}</div>
+  ${runs.length ? runs.map(runCard).join('') : '<div class="empty">No upcoming runs on this lane.<br>Try another lane, or ask ops to run the scheduler (Staff → Ops tick).</div>'}
+  <div class="card row"><span><b>Have a group link?</b><br><span class="muted">Open a friend's Bell Share code</span></span><input class="i" id="gcode" placeholder="Code" style="max-width:110px"><button class="btn sm" data-a="opengroup">Open</button></div>`;
+};
+function runCard(r) {
+  const status = r.canOrder ? `<span class="chip ok">${esc(until(r.orderBy))} to order</span>` : statusChip(r.status);
+  return `<div class="card run" data-go="run/${esc(r.id)}">
+    <div class="clock">${esc(tm(r.readyAt).replace(/ ?[ap]m/i, ''))}<small>${esc(tm(r.readyAt).match(/[ap]m/i)?.[0] ?? '')}</small></div>
+    <div><div class="row"><h3>${esc(r.name)}</h3>${r.womenOnly ? '<span class="chip">women only</span>' : ''}</div>
+      <div class="muted">${esc(r.serviceDate)} · ready ${esc(tm(r.readyAt))}–${esc(tm(r.windowEndAt))} · order by ${esc(tm(r.orderBy))}</div>
+      <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${status}<span class="chip">${r.placesLeft} places left</span></div></div></div>`;
+}
+
+// ---------- RUN (menu) ----------
+async function getRun(id, fresh) {
+  if (fresh || !S.menuCache[id]) S.menuCache[id] = await api('GET', `/runs/${id}`);
+  return S.menuCache[id];
+}
+function itemRow(m) {
+  const q = S.cart.items[m.id] || 0;
+  return `<div class="item"><div>
+      <div class="n">${tempDot(m.temperature)}${esc(m.name)}</div>
+      <div class="p">${rs(m.pricePaise)}</div>
+      <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px">${m.featured ? '<span class="chip or">Featured</span>' : ''}<span class="chip">${esc(m.category)}</span><span class="chip">${esc(m.temperature)}</span>${m.isLight ? '<span class="chip">light</span>' : ''}</div>
+    </div><div>${q ? `<div class="step"><button data-a="dec" data-id="${esc(m.id)}" aria-label="Remove one">−</button>${q}<button data-a="inc" data-id="${esc(m.id)}" aria-label="Add one">+</button></div>` : `<button class="add" data-a="inc" data-id="${esc(m.id)}">ADD</button>`}</div></div>`;
+}
+function menuByKitchen(menu) {
+  const g = new Map();
+  menu.forEach((m) => { if (!g.has(m.kitchenId)) g.set(m.kitchenId, { name: m.kitchenName, type: m.kitchenType, items: [] }); g.get(m.kitchenId).items.push(m); });
+  return [...g.entries()];
+}
+routes.run = async (id) => {
+  const r = await getRun(id, true);
+  remember({ runId: r.id, menuItemId: r.menu[0]?.id, kitchenId: r.menu.find((m) => m.kitchenType !== 'instamart')?.kitchenId });
+  if (S.cart.runId !== id) { S.cart = { runId: id, items: {}, pointId: null, shareCode: '', useCredits: true }; saveCart(); }
+  const pts = r.pickupPoints;
+  if (!S.cart.pointId || !pts.find((p) => p.id === S.cart.pointId)) { S.cart.pointId = (pts.find((p) => p.id === S.me.pickupPoint?.id) ?? pts[0])?.id ?? null; saveCart(); }
+  const kitchens = menuByKitchen(r.menu);
+  return top(r.name, `Ready ${tm(r.readyAt)}–${tm(r.windowEndAt)} · order by ${tm(r.orderBy)}`, 'home') + `
+  <div class="card">
+    <div style="display:flex;gap:6px;flex-wrap:wrap">${r.canOrder ? `<span class="chip ok">Open · ${esc(until(r.orderBy))}</span>` : statusChip(r.status)}<span class="chip">${r.placesLeft} places left</span><span class="chip">${esc(r.lane)}</span></div>
+    <label class="f" for="pt">Collect at</label>
+    <select class="i" id="pt" data-change="point">${pts.map((p) => `<option value="${esc(p.id)}" ${p.id === S.cart.pointId ? 'selected' : ''}>${esc(p.name)}${p.hasFreezer ? ' (freezer)' : ''}</option>`).join('')}</select>
+    <div class="muted" id="activity" style="margin-top:6px"></div>
+    ${!r.canOrder && r.status === 'open' ? `<div class="btns"><button class="btn sm ghost" data-a="waitlist" data-id="${esc(r.id)}">Join waitlist</button></div>` : ''}
+  </div>
+  ${S.cart.shareCode ? `<div class="card" style="background:var(--or2)"><b>Ordering into group ${esc(S.cart.shareCode)}</b> <button class="btn sm plain" data-a="leavegroup">Leave group</button></div>` : ''}
+  ${kitchens.map(([kid, k]) => `<div class="sect">${esc(k.name)} <span class="muted" style="font-weight:500">· ${esc(k.type)}</span></div>
+    <div class="card" style="padding-block:2px">${k.items.map(itemRow).join('')}
+    ${k.type !== 'instamart' && r.canOrder ? `<div style="padding:10px 0"><button class="btn sm ghost" data-a="mklink" data-kitchen="${esc(kid)}">Start a group link for ${esc(k.name)}</button></div>` : ''}</div>`).join('') || '<div class="empty">No dishes on this run</div>'}
+  <p class="muted pad">One kitchen per order, plus Instamart add-ons on night runs.</p>`;
+};
+after.run = (id) => loadActivity(id);
+async function loadActivity(id) {
+  if (!S.cart.pointId) return;
+  const a = await safe(() => api('GET', `/runs/${id}/activity?pickupPointId=${S.cart.pointId}`));
+  const el = $('#activity');
+  if (a && el) el.textContent = a.ordersAtYourPoint ? `${a.ordersAtYourPoint} orders at this point${a.topDish ? ` · most ordered: ${a.topDish}` : ''}` : 'Be the first to order at this point';
+}
+
+// ---------- CART ----------
+function orderBody() {
+  return {
+    runId: S.cart.runId,
+    ...(S.cart.shareCode ? { shareLinkCode: S.cart.shareCode } : S.cart.pointId ? { handoverPointId: S.cart.pointId } : {}),
+    items: Object.entries(S.cart.items).filter(([, q]) => q > 0).map(([menuItemId, quantity]) => ({ menuItemId, quantity })),
+    useCredits: S.cart.useCredits,
+  };
+}
+routes.cart = async () => {
+  if (!cartCount()) return top('Cart', '', 'home') + '<div class="empty">Your cart is empty</div>';
+  const r = await getRun(S.cart.runId);
+  const lines = Object.entries(S.cart.items).filter(([, q]) => q).map(([id]) => r.menu.find((m) => m.id === id)).filter(Boolean);
+  return top('Cart', r.name, `run/${r.id}`) + `
+  <div class="card" style="padding-block:2px">${lines.map(itemRow).join('')}</div>
+  <div class="card">
+    <label class="row" style="cursor:pointer"><span><b>Use Bell credit</b><br><span class="muted">Balance ${rs(S.me.creditBalancePaise)}</span></span><input type="checkbox" id="usecr" data-change="credits" ${S.cart.useCredits ? 'checked' : ''}></label>
+    <label class="f" for="sharecode">Group link code (optional)</label>
+    <div class="row"><input class="i" id="sharecode" value="${esc(S.cart.shareCode)}" placeholder="e.g. K7Q2MX"><button class="btn sm plain" data-a="applycode">Apply</button></div>
+  </div>
+  <div class="card bill" id="bill"><div class="muted">Getting the price…</div></div>
+  <div class="pad"><button class="btn wide" id="placebtn" data-a="place" disabled>Place order and pay</button></div>`;
+};
+after.cart = () => quote();
+async function quote() {
+  const el = $('#bill'); if (!el) return;
+  try {
+    const q = await api('POST', '/orders/quote', orderBody());
+    el.innerHTML = `<h3>Bill details</h3>
+      ${q.lines.map((l) => `<div><span>${l.quantity} × ${esc(l.name)} <span class="muted">· ${esc(l.kitchen)}</span></span><span>${rs(l.unitPricePaise * l.quantity)}</span></div>`).join('')}
+      <div><span>Item total</span><span>${rs(q.foodPaise)}</span></div>
+      <div><span>Bell fee <span class="muted">(on-demand ${rs(q.onDemandFeePaise)})</span></span><span>${q.feePaise ? rs(q.feePaise) : 'FREE'}</span></div>
+      ${q.creditUsedPaise ? `<div><span>Credit used</span><span>−${rs(q.creditUsedPaise)}</span></div>` : ''}
+      <div class="tot"><span>To pay</span><span>${rs(q.totalPaise)}</span></div>
+      <div class="muted" style="margin-top:6px">Collect at <b>${esc(q.pickupPoint.name)}</b> · ready ${esc(tm(q.run.readyAt))}–${esc(tm(q.run.windowEndAt))} · order by ${esc(tm(q.run.orderBy))}</div>
+      ${q.youSavePaise ? `<div class="save">You save ${rs(q.youSavePaise)} on delivery fees</div>` : ''}
+      ${q.notes?.length ? `<p class="muted">${q.notes.map(esc).join('<br>')}</p>` : ''}`;
+    $('#placebtn').disabled = false;
+  } catch (e) {
+    el.innerHTML = `<div class="chip bad">${esc(e.code || 'error')}</div><p style="margin:8px 0 0">${esc(e.message)}</p>`;
+    $('#placebtn').disabled = true;
+  }
+}
+
+// ---------- payment sheet ----------
+function paySheet(payment, amountPaise, onDone) {
+  remember({ providerOrderId: payment.providerOrderId });
+  const mock = payment.provider === 'mock';
+  $('#overlay').innerHTML = `<div class="modal"><div class="sheet">
+    <div class="row"><h3 style="margin:0">Pay ${rs(amountPaise)}</h3><button class="btn sm plain" data-a="closesheet">Close</button></div>
+    <p class="muted">Provider: <b>${esc(payment.provider)}</b> · order <span class="mono">${esc(payment.providerOrderId)}</span></p>
+    ${mock ? `<label class="f" for="vpa">Your UPI ID</label><input class="i" id="vpa" value="tester@okaxis">
+      ${payment.checkout?.upiIntent ? `<p class="muted mono" style="overflow-wrap:anywhere">${esc(payment.checkout.upiIntent)}</p>` : ''}
+      <div class="btns"><button class="btn" data-a="paymock" data-ok="1">Pay with UPI</button><button class="btn plain" data-a="paymock" data-ok="0">Simulate failure</button></div>
+      <p class="muted">Mock gateway: these call <span class="mono">/payments/mock/:id/succeed</span> or <span class="mono">/fail</span>.</p>`
+    : `<p>Razorpay checkout data. Complete payment in Razorpay; the webhook confirms the order.</p><pre class="json">${esc(JSON.stringify(payment.checkout, null, 2))}</pre>`}
+  </div></div>`;
+  S.pendingPay = { id: payment.providerOrderId, onDone };
+}
+
+// ---------- ORDERS ----------
+routes.orders = async () => {
+  const list = await api('GET', '/me/orders');
+  if (list[0]) remember({ orderId: list[0].id, bagCode: list[0].bagCode });
+  return top('Your orders', `${list.length} recent`) + (list.length ? list.map((o) => `<div class="card" data-go="order/${esc(o.id)}" style="cursor:pointer">
+    <div class="row"><h3>${esc(o.kitchen)}</h3>${statusChip(o.status)}</div>
+    <div class="muted">${esc(o.run)} · ${esc(o.pickupPoint)}</div>
+    <div class="row" style="margin-top:6px"><span class="muted">${esc(dt(o.readyAt))}</span><b>${rs(o.totalPaise)}</b></div>
+    <div class="muted mono" style="margin-top:4px">Bag ${esc(o.bagCode)}</div></div>`).join('') : '<div class="empty">No orders yet</div>');
+};
+const FLOW = ['pending_payment', 'open', 'locked', 'packed', 'in_transit', 'at_handover', 'collected'];
+routes.order = async (id) => {
+  const o = await api('GET', `/me/orders/${id}`);
+  remember({ orderId: o.id, bagCode: o.bagCode, runId: o.run.id });
+  const step = FLOW.indexOf(o.status);
+  const r = o.receipt;
+  const canCollect = ['at_handover'].includes(o.status);
+  return top(o.kitchen.name, `${o.run.name} · ${o.pickupPoint.name}`, 'orders') + `
+  <div class="card">
+    <div class="row"><b>${esc(o.status.replace(/_/g, ' '))}</b>${o.groupOrder ? `<span class="chip or">group${o.isHost ? ' host' : ''}</span>` : ''}</div>
+    <div class="track">${FLOW.map((_, i) => `<span class="${step >= i && step >= 0 ? 'on' : ''}"></span>`).join('')}</div>
+    <div class="tracklbl"><span>Paid</span><span>Locked</span><span>Packed</span><span>At desk</span><span>Collected</span></div>
+    <p class="muted" style="margin-bottom:0">Ready ${esc(tm(o.run.readyAt))}–${esc(tm(o.run.windowEndAt))} · order by ${esc(tm(o.run.orderBy))}${o.collectedAt ? ` · collected ${esc(dt(o.collectedAt))}${o.collectedBySomeoneElse ? ' by a friend' : ''}` : ''}</p>
+  </div>
+  <div class="card bag"><span class="muted">Show this at ${esc(o.pickupPoint.name)}</span><b>${esc(o.bagCode)}</b>
+    <div class="btns" style="justify-content:center">
+      <button class="btn sm" data-a="collect" data-bag="${esc(o.bagCode)}" ${canCollect ? '' : 'title="Works once the bag is at the pickup point"'}>Scan to collect</button>
+      <button class="btn sm ghost" data-a="delegate" data-id="${esc(o.id)}">Friend collects</button>
+      ${o.lane === 'L3' ? `<button class="btn sm ghost" data-a="leaving" data-id="${esc(o.id)}" data-mode="walk">Leaving now · walk</button><button class="btn sm ghost" data-a="leaving" data-id="${esc(o.id)}" data-mode="bike">Leaving now · bike</button>` : ''}
+    </div><div id="delegatebox"></div></div>
+  ${o.expectedArrivalAt ? `<div class="card">You left at ${esc(tm(o.leavingAt))}; expected at the counter ${esc(tm(o.expectedArrivalAt))}.</div>` : ''}
+  <div class="card bill"><h3>Receipt</h3>
+    ${o.items.map((i) => `<div><span>${i.quantity} × ${esc(i.name)}</span><span>${rs(i.unitPricePaise * i.quantity)}</span></div>`).join('')}
+    <div><span>Item total</span><span>${rs(r.foodPaise)}</span></div><div><span>Bell fee</span><span>${r.feePaise ? rs(r.feePaise) : 'FREE'}</span></div>
+    ${r.creditUsedPaise ? `<div><span>Credit used</span><span>−${rs(r.creditUsedPaise)}</span></div>` : ''}
+    <div class="tot"><span>Paid${r.payment ? ' · ' + esc(r.payment) : ''}</span><span>${rs(r.totalPaise)}</span></div>
+    ${r.paidAt ? `<div class="muted">Paid ${esc(dt(r.paidAt))}</div>` : '<div class="muted">Not paid yet</div>'}
+    ${r.refunds.map((x) => `<div class="save" style="background:var(--bad2);color:var(--bad)">Refund ${rs(x.amountPaise)} · ${esc(x.reason)} · ${esc(x.status)}</div>`).join('')}
+    ${r.creditsEarned.map((x) => `<div class="save">Credit earned ${rs(x.amountPaise)} · ${esc(x.reason.replace(/_/g, ' '))}</div>`).join('')}
+  </div>
+  <div class="card"><h3>Packages</h3>${o.packages.length ? o.packages.map((p) => `<div class="row" style="padding:4px 0"><span>${tempDot(p.temperature)}<span class="mono">${esc(p.label)}</span></span>${statusChip(p.status)}</div>`).join('') : '<div class="muted">Packages are made when the run locks.</div>'}</div>`;
+};
+
+// ---------- GROUP ----------
+routes.group = async (code) => {
+  const g = await api('GET', `/share-links/${encodeURIComponent(code)}`);
+  remember({ shareCode: g.code, runId: g.run.id });
+  S.menuCache[g.run.id] = S.menuCache[g.run.id] || await api('GET', `/runs/${g.run.id}`);
+  const inGroup = S.cart.shareCode === g.code;
+  const need = Math.max(0, g.hostFreeAt - g.paidMembers);
+  return top(`Group · ${g.kitchen}`, `${g.run.name} · ${g.pickupPoint}`, 'home') + `
+  <div class="card">
+    <div class="row"><span><b>Code ${esc(g.code)}</b><br><span class="muted">Host ${esc(g.host)}${g.youAreHost ? ' (you)' : ''}</span></span>${statusChip(g.status)}</div>
+    <p class="muted">Order by ${esc(tm(g.run.orderBy))} · ready ${esc(tm(g.run.readyAt))}–${esc(tm(g.run.windowEndAt))}. Everyone pays for their own items; nobody sees the total.</p>
+    <div class="save">${g.hostRidesFree ? 'The host’s fee is free' : `${need} more paid member${need === 1 ? '' : 's'} and the host’s fee is free`} (${g.paidMembers}/${g.hostFreeAt})</div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">${g.members.map((m) => `<span class="chip ${m.paid ? 'ok' : ''}">${esc(m.name)}${m.paid ? ' ✓' : ''}</span>`).join('') || '<span class="muted">No members yet</span>'}</div>
+    <div class="btns">${inGroup ? '<span class="chip or">You are ordering into this group</span>' : `<button class="btn sm" data-a="joingroup" data-code="${esc(g.code)}" data-run="${esc(g.run.id)}">Order into this group</button>`}</div>
+  </div>
+  ${inGroup ? `<div class="card" style="padding-block:2px">${g.menu.map(itemRow).join('')}</div>` : ''}
+  <div class="card"><h3>Collect the group’s bags</h3><p class="muted" style="margin:0">Any paid member can collect every bag. Enter bag codes separated by commas.</p>
+    <input class="i" id="groupbags" placeholder="BAG1, BAG2" style="margin-top:8px"><div class="btns"><button class="btn sm" data-a="collectgroup">Collect all</button></div><div id="groupres"></div></div>`;
+};
+
+// ---------- LAST-BITE ----------
+routes.lastbite = async (pointId) => {
+  const pts = S.campus.pickupPoints;
+  const pid = pointId || S.me.pickupPoint?.id || pts[0]?.id;
+  const shelf = await api('GET', `/pickup-points/${pid}/last-bite`);
+  if (shelf[0]) remember({ lastBiteId: shelf[0].id });
+  return top('Last-Bite', 'Unclaimed bags at half price, after T+30') + `
+  <div class="card"><label class="f" for="lbpt" style="margin-top:0">Pickup point</label>
+  <select class="i" id="lbpt" data-change="lbpoint">${pts.map((p) => `<option value="${esc(p.id)}" ${p.id === pid ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
+  ${shelf.length ? shelf.map((l) => `<div class="card"><div class="row"><span><b>${l.items.map(esc).join(', ')}</b><br><span class="muted">Listed ${esc(dt(l.listedAt))}</span></span>
+    <button class="btn sm" data-a="buylb" data-id="${esc(l.id)}" data-price="${l.pricePaise}">Buy ${rs(l.pricePaise)}</button></div></div>`).join('') : '<div class="empty">Nothing on the shelf right now.<br>Bags appear here 30 minutes after a run’s ready time.</div>'}`;
+};
+
+// ---------- ACCOUNT ----------
+routes.account = async () => {
+  const me = await loadMe();
+  const [cr, sv, nt] = await Promise.all([api('GET', '/me/credits'), api('GET', '/me/savings'), api('GET', '/me/notifications')]);
+  return top(me.name, `${me.phone} · ${me.type}${S.roles.length ? ' · ' + S.roles.join(', ') : ''}`) + `
+  <div class="card row" data-go="setup" style="cursor:pointer"><span><b>${esc(me.pickupPoint?.name ?? 'No pickup point')}</b><br><span class="muted">${esc(me.campus?.name ?? 'No college')}</span></span><span class="chip or">Change</span></div>
+  <div class="card"><h3>Savings</h3>
+    <div class="row"><span>This month · ${sv.thisMonth.orders} orders</span><b style="color:var(--ok)">${rs(sv.thisMonth.savedPaise)}</b></div>
+    <div class="row"><span>All time · ${sv.allTime.orders} orders</span><b style="color:var(--ok)">${rs(sv.allTime.savedPaise)}</b></div>
+    <p class="muted" style="margin-bottom:0">Fees paid ${rs(sv.allTime.feesPaidPaise)} against ${rs(sv.allTime.onDemandFeesPaise)} on normal delivery.</p></div>
+  <div class="card"><h3>Bell credit · ${rs(cr.balancePaise)}</h3>
+    ${cr.entries.slice(0, 10).map((e) => `<div class="row" style="padding:4px 0"><span>${esc(e.reason.replace(/_/g, ' '))} <span class="muted">· ${esc(dt(e.at))}</span></span><b style="color:${e.amountPaise > 0 ? 'var(--ok)' : 'var(--ink)'}">${e.amountPaise > 0 ? '+' : ''}${rs(e.amountPaise)}</b></div>`).join('') || '<div class="muted">No credit yet</div>'}</div>
+  <div class="card"><h3>Notifications</h3>
+    ${nt.slice(0, 15).map((n) => `<div style="padding:6px 0;border-bottom:1px solid var(--line)"><span class="chip">${esc(n.kind.replace(/_/g, ' '))}</span> <span class="muted">${esc(dt(n.at))}</span><div>${esc(n.body)}</div></div>`).join('') || '<div class="muted">Nothing yet</div>'}</div>
+  <div class="pad"><button class="btn wide plain" data-a="logout">Log out</button></div>`;
+};
+
+// ---------- STAFF ----------
+routes.staff = async () => {
+  const tabs = [['kitchen', 'Kitchen', ['kitchen_staff']], ['rider', 'Rider', ['rider']], ['desk', 'Desk', ['attendant']], ['admin', 'College', ['campus_admin', 'college_admin']], ['ops', 'Ops', []]]
+    .filter(([k, , r]) => k === 'ops' ? S.roles.includes('ops_admin') : hasRole(...r));
+  if (!tabs.length) return top('Staff') + '<div class="empty">This account has no staff role.</div>';
+  const tab = tabs.find((t) => t[0] === S.staffTab) ? S.staffTab : tabs[0][0];
+  S.staffTab = tab;
+  const date = S.staffDate || today();
+  const body = await STAFF[tab](date);
+  return top('Staff tools', `Roles: ${S.roles.join(', ')}`) + `
+    <div class="seg">${tabs.map(([k, l]) => `<button data-a="stafftab" data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    ${['kitchen', 'rider', 'desk'].includes(tab) ? `<div class="card row"><label for="sdate">Service date</label><input class="i" type="date" id="sdate" data-change="sdate" value="${esc(date)}" style="max-width:180px"></div>` : ''}
+    ${body}`;
+};
+const STAFF = {
+  async kitchen(date) {
+    const sheets = await api('GET', `/kitchen/run-sheets?date=${date}`);
+    if (sheets[0]) remember({ batchKitchenId: (sheets.find((s) => s.status === 'sheet_sent') ?? sheets[0]).batchKitchenId });
+    return sheets.map((s) => `<div class="card">
+      <div class="row"><h3>${esc(s.run)}</h3>${statusChip(s.status)}</div>
+      <div class="muted">${esc(s.kitchen)} → ${esc(s.pickupPoint)} · pack by ${esc(tm(s.packBy))} · ready ${esc(tm(s.readyAt))}</div>
+      ${s.sheet ? `<div style="margin-top:8px">${s.sheet.lines.map((l) => `<div>${tempDot(l.temperature)}<b>${l.quantity} ×</b> ${esc(l.item)}</div>`).join('')}
+        <div class="muted mono" style="margin-top:6px;overflow-wrap:anywhere">${s.sheet.orderCount} bags: ${s.sheet.bagCodes.map(esc).join(' ')}</div>` : '<div class="muted" style="margin-top:6px">Sheet arrives when the run locks.</div>'}
+      ${s.sheet && ['sheet_sent', 'late'].includes(s.status) ? `${s.lane === 'L2' ? `<label class="f">Hot crate codes</label><input class="i" id="hot-${esc(s.batchKitchenId)}" placeholder="KIT-HC-30">
+        <label class="f">Cold box codes</label><input class="i" id="cold-${esc(s.batchKitchenId)}" placeholder="KIT-CB-15">` : ''}
+        <div class="btns"><button class="btn sm" data-a="pack" data-id="${esc(s.batchKitchenId)}">Mark packed</button></div>` : ''}</div>`).join('') || '<div class="empty">No run sheets on this date</div>';
+  },
+  async rider(date) {
+    const list = await api('GET', `/rider/assignments?date=${date}`);
+    if (list[0]) remember({ assignmentId: list[0].assignmentId });
+    return list.map((a) => `<div class="card">
+      <div class="row"><h3>${esc(a.run)}</h3>${statusChip(a.batchStatus)}</div>
+      <div class="muted">${esc(a.vehicleType)} · ${a.orderCount} orders · ${esc(a.kitchen.name)} (${a.kitchen.rideMinutes} min) → ${esc(a.deliverTo)}</div>
+      <div class="muted">Pick up by ${esc(tm(a.pickUpBy))} · at desk by ${esc(tm(a.atDeskBy))}</div>
+      <div class="muted mono">Assignment ${esc(a.assignmentId)}</div>
+      ${a.containers.length ? `<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${a.containers.map((c) => `<span class="chip">${tempDot(c.temperature)}${esc(c.code)}</span>`).join('')}</div>` : ''}
+      <div class="btns">${a.departedAt ? `<span class="chip ok">Left kitchen ${esc(tm(a.departedAt))}</span>` : `<button class="btn sm" data-a="pickup" data-id="${esc(a.assignmentId)}">Picked up</button>`}
+        ${a.arrivedAt ? `<span class="chip ok">At desk ${esc(tm(a.arrivedAt))}</span><button class="btn sm ghost" data-a="leavedesk" data-id="${esc(a.assignmentId)}">Left desk</button>` : ''}</div></div>`).join('') || '<div class="empty">No trips on this date</div>';
+  },
+  async desk(date) {
+    const list = await api('GET', `/desk/batches?date=${date}`);
+    if (list[0]) remember({ batchId: list[0].batchId });
+    let bags = '';
+    if (S.deskBatch && list.find((b) => b.batchId === S.deskBatch)) {
+      const b = await api('GET', `/desk/batches/${S.deskBatch}/bags`);
+      bags = `<div class="card"><h3>Bags</h3><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">${Object.entries(b.counts).map(([k, v]) => `<span class="chip">${esc(k.replace(/_/g, ' '))}: ${v}</span>`).join('')}</div>
+        ${b.bags.map((x) => `<div class="row" style="padding:3px 0"><span class="mono">${esc(x.bagCode)}</span>${statusChip(x.status)}</div>`).join('') || '<div class="muted">No bags</div>'}
+        <h3 style="margin-top:14px">Delivery arrived</h3>
+        <label class="f">Vehicle assignment ID</label><input class="i mono" id="va" value="${esc(CTX.assignmentId ?? '')}">
+        <label class="f">Probe readings, one per line: CONTAINER=°C</label><textarea class="i" id="probes" placeholder="KIT-HC-30=64.5&#10;KIT-CB-15=3.8"></textarea>
+        <div class="btns"><button class="btn sm" data-a="arrival" data-id="${esc(S.deskBatch)}">Scan in</button></div></div>`;
+    }
+    return list.map((b) => `<div class="card" style="cursor:pointer;${b.batchId === S.deskBatch ? 'outline:2px solid var(--or)' : ''}" data-a="deskbatch" data-id="${esc(b.batchId)}">
+      <div class="row"><h3>${esc(b.run)}</h3>${b.arrivedAt ? '<span class="chip ok">arrived</span>' : '<span class="chip">expected</span>'}</div>
+      <div class="muted">${esc(b.pickupPoint)} · ready ${esc(tm(b.readyAt))}–${esc(tm(b.windowEndAt))}${b.readySentAt ? ' · “Ready” sent' : ''}</div></div>`).join('') + bags || '<div class="empty">No deliveries on this date</div>';
+  },
+  async admin() {
+    const cid = S.campus.id;
+    const prof = await api('GET', `/campuses/${cid}`);
+    S.campus = prof;
+    const reps = [['monthly', `month=${CTX.month}`], ['waste', `date=${today()}`], ['kitchens/on-time', ''], ['density', ''], ['attendant-payouts', `month=${CTX.month}`]];
+    return `<div class="card"><h3>Lane switches · ${esc(prof.name)}</h3><p class="muted" style="margin:0">Takes effect from the next run.</p>
+      ${prof.lanes.map((l) => `<label class="row" style="padding:8px 0;border-bottom:1px solid var(--line)"><span><b>${l.lane}</b> · ${esc(LANES.find((x) => x[0] === l.lane)[1])}</span><input type="checkbox" data-change="lanesw" data-lane="${l.lane}" ${l.enabled ? 'checked' : ''}></label>`).join('')}</div>
+      <div class="card"><h3>Reports</h3><div class="btns">${reps.map(([r, q]) => `<button class="btn sm plain" data-a="report" data-path="/reports/campuses/${esc(cid)}/${r}${q ? '?' + q : ''}">${esc(r)}</button>`).join('')}
+      <button class="btn sm plain" data-a="report" data-path="/admin/campuses/${esc(cid)}/schedules">schedules</button>
+      <button class="btn sm plain" data-a="report" data-path="/admin/campuses/${esc(cid)}/runs?date=${today()}">today’s runs</button></div>
+      <div class="row" style="margin-top:10px"><input class="i mono" id="tracebag" placeholder="Bag code to trace" value="${esc(CTX.bagCode ?? '')}"><button class="btn sm" data-a="trace">Trace</button></div>
+      <div id="reportout"></div></div>
+      <p class="muted pad">Everything else (menus, schedules, calendar, run menus, cancelling) is in the API console with ready-made bodies.</p>`;
+  },
+  async ops() {
+    return `<div class="card"><h3>Scheduler</h3><p class="muted" style="margin:0">Runs every 30 s on its own. This runs it now: create runs, open, expire unpaid, lock, late kitchens, “Ready”, reminders, Last-Bite, outbox.</p>
+      <div class="btns"><button class="btn" data-a="tick">Run scheduler now</button></div><div id="tickout"></div></div>`;
+  },
+};
+
+// ---------- API CONSOLE ----------
+const EP = [
+  ['Public', 'GET', '/health'], ['Public', 'POST', '/auth/otp/request', { phone: '9000010001' }], ['Public', 'POST', '/auth/otp/verify', { phone: '9000010001', code: '123456' }],
+  ['Public', 'GET', '/campuses'], ['Public', 'GET', '/campuses/:campusId'], ['Public', 'GET', '/campuses/:campusId/runs?lane=:lane'],
+  ['Public', 'GET', '/campuses/:campusId/snap?lane=:lane&time=22:00'], ['Public', 'GET', '/runs/:runId'],
+  ['Public', 'GET', '/runs/:runId/activity?pickupPointId=:pointId'], ['Public', 'GET', '/pickup-points/:pointId/last-bite'],
+  ['Customer', 'GET', '/me'], ['Customer', 'PATCH', '/me', { name: 'Test user', campusId: ':campusId', defaultHandoverPointId: ':pointId' }],
+  ['Customer', 'GET', '/me/credits'], ['Customer', 'GET', '/me/savings'], ['Customer', 'GET', '/me/notifications'],
+  ['Customer', 'POST', '/orders/quote', { runId: ':runId', items: [{ menuItemId: ':menuItemId', quantity: 1 }] }],
+  ['Customer', 'POST', '/orders', { runId: ':runId', items: [{ menuItemId: ':menuItemId', quantity: 1 }], useCredits: true }],
+  ['Customer', 'GET', '/me/orders'], ['Customer', 'GET', '/me/orders/:orderId'], ['Customer', 'POST', '/me/orders/:orderId/delegate'],
+  ['Customer', 'POST', '/me/orders/:orderId/leaving-now', { travelMode: 'walk' }], ['Customer', 'POST', '/runs/:runId/waitlist'],
+  ['Customer', 'POST', '/share-links', { runId: ':runId', kitchenId: ':kitchenId', handoverPointId: ':pointId' }], ['Customer', 'GET', '/share-links/:shareCode'],
+  ['Customer', 'POST', '/collect', { bagCode: ':bagCode' }], ['Customer', 'POST', '/collect/group', { bagCodes: [':bagCode'] }], ['Customer', 'POST', '/last-bite/:lastBiteId/buy'],
+  ['Kitchen', 'GET', '/kitchen/run-sheets?date=:today'], ['Kitchen', 'POST', '/kitchen/batches/:batchKitchenId/pack', { hotContainerCodes: ['KIT-HC-30'], coldContainerCodes: ['KIT-CB-15'] }],
+  ['Rider', 'GET', '/rider/assignments?date=:today'], ['Rider', 'POST', '/rider/assignments/:assignmentId/pickup'], ['Rider', 'POST', '/rider/assignments/:assignmentId/leave-desk'],
+  ['Desk', 'GET', '/desk/batches?date=:today'], ['Desk', 'GET', '/desk/batches/:batchId/bags'],
+  ['Desk', 'POST', '/desk/batches/:batchId/arrival', { vehicleAssignmentId: ':assignmentId', probes: [{ containerCode: 'KIT-HC-30', temperatureC: 64.5 }] }],
+  ['Admin', 'PATCH', '/admin/campuses/:campusId/lanes/:lane', { enabled: true }],
+  ['Admin', 'POST', '/admin/campuses/:campusId/pickup-points', { name: 'Test desk', type: 'N2_drop_desk', lane: 'L2', hasFreezer: false }],
+  ['Admin', 'PATCH', '/admin/campuses/:campusId/pickup-points/:pointId', { hasFreezer: true }],
+  ['Admin', 'PATCH', '/admin/kitchens/:kitchenId', { maxBatch: 40 }],
+  ['Admin', 'POST', '/admin/kitchens/:kitchenId/menu-items', { name: 'Test bowl', category: 'meal', pricePaise: 7900, temperature: 'hot', holdMinutes: 60 }],
+  ['Admin', 'PATCH', '/admin/kitchens/:kitchenId/menu-items/:menuItemId', { pricePaise: 8900 }],
+  ['Admin', 'PUT', '/admin/campuses/:campusId/mess-menu', { days: [{ menuDate: ':today', meal: 'dinner', dishes: 'Rice, sambar, poriyal', menuFactor: 1.2 }] }],
+  ['Admin', 'POST', '/admin/campuses/:campusId/calendar', { kind: 'exam', label: 'Test exams', startDate: ':today', endDate: ':today' }],
+  ['Admin', 'GET', '/admin/campuses/:campusId/schedules'],
+  ['Admin', 'POST', '/admin/campuses/:campusId/schedules', { name: 'Test run', lane: 'L2', readyTime: '21:00', lockOffsetMin: 75, windowMin: 10, daysOfWeek: [1, 2, 3, 4, 5, 6, 7], capacity: 40 }],
+  ['Admin', 'PATCH', '/admin/campuses/:campusId/schedules/:scheduleId', { capacity: 60 }],
+  ['Admin', 'GET', '/admin/campuses/:campusId/runs?date=:today'], ['Admin', 'PUT', '/admin/runs/:runId/menu', { menuItemIds: [':menuItemId'] }],
+  ['Admin', 'POST', '/admin/runs/:runId/cancel', { reason: 'Testing cancellation' }],
+  ['Reports', 'GET', '/reports/campuses/:campusId/monthly?month=:month'], ['Reports', 'GET', '/reports/campuses/:campusId/waste?date=:today'],
+  ['Reports', 'GET', '/reports/campuses/:campusId/kitchens/on-time'], ['Reports', 'GET', '/reports/campuses/:campusId/density'],
+  ['Reports', 'GET', '/reports/campuses/:campusId/attendant-payouts?month=:month'], ['Reports', 'GET', '/reports/bags/:bagCode'], ['Reports', 'GET', '/reports/runs/:runId'],
+  ['Payments', 'POST', '/payments/webhooks/razorpay', { event: 'payment.captured', payload: { payment: { entity: { id: 'pay_test', order_id: ':providerOrderId' } } } }],
+  ['Payments', 'POST', '/payments/mock/:providerOrderId/succeed', { payerVpa: 'tester@okaxis' }], ['Payments', 'POST', '/payments/mock/:providerOrderId/fail'],
+  ['Ops', 'POST', '/ops/tick'],
+];
+const PARAM = /:([a-zA-Z]\w*)/g;
+routes.console = async () => {
+  const i = Math.min(EP.length - 1, Math.max(0, S.epIndex ?? 0));
+  const [, m, path, body] = EP[i];
+  const tpl = path + (body ? JSON.stringify(body) : '');
+  const params = [...new Set([...tpl.matchAll(PARAM)].map((x) => x[1]))];
+  const groups = [...new Set(EP.map((e) => e[0]))];
+  return top('API console', `${EP.length} endpoints · ids you have seen are filled in`) + `
+  <div class="card">
+    <label class="f" for="ep" style="margin-top:0">Endpoint</label>
+    <select class="i" id="ep" data-change="ep">${groups.map((g) => `<optgroup label="${esc(g)}">${EP.map((e, k) => e[0] === g ? `<option value="${k}" ${k === i ? 'selected' : ''}>${e[1]} ${esc(e[2])}</option>` : '').join('')}</optgroup>`).join('')}</select>
+    ${params.map((p) => `<label class="f" for="p-${p}">${esc(p)}</label><input class="i mono" id="p-${p}" data-param="${p}" value="${esc(CTX[p] ?? '')}" placeholder="${esc(p)}">`).join('')}
+    ${body ? `<label class="f" for="cbody">Body</label><textarea class="i" id="cbody" rows="8">${esc(JSON.stringify(body, null, 2))}</textarea>` : ''}
+    <p class="muted mono" style="overflow-wrap:anywhere">${esc(m)} ${esc(path)}</p>
+    <div class="btns"><button class="btn" data-a="send">Send</button>${S.token ? '<span class="chip ok">with your token</span>' : '<span class="chip">no token</span>'}</div>
+  </div>
+  <div class="card" id="cout"><div class="muted">The response shows here and in the API log.</div></div>`;
+};
+function fillParams(s) {
+  return s.replace(PARAM, (all, p) => { const el = document.querySelector(`[data-param="${p}"]`); return el ? el.value.trim() : all; });
+}
+
+// ---------- events ----------
+const ACT = {
+  reload: () => render(),
+  async health() {
+    S.api = $('#apiurl').value.trim(); store.set('api', S.api);
+    const r = await safe(() => api('GET', '/health'));
+    $('#healthmsg').innerHTML = r ? `<span class="chip ok">Connected</span> ${esc(r.service)}` : '<span class="chip bad">Not reachable</span>';
+  },
+  async otp() {
+    S.api = $('#apiurl').value.trim(); store.set('api', S.api);
+    const phone = $('#phone').value.trim();
+    const r = await safe(() => api('POST', '/auth/otp/request', { phone }));
+    if (r) { S.otp = { phone, devCode: r.devCode ?? '' }; render(); }
+  },
+  async verify() { await safe(() => doLogin($('#phone').value.trim(), $('#otp').value.trim(), $('#nm').value.trim())); },
+  async quick(el) {
+    S.api = $('#apiurl').value.trim(); store.set('api', S.api);
+    const phone = el.dataset.phone;
+    await safe(async () => { const r = await api('POST', '/auth/otp/request', { phone }); await doLogin(phone, r.devCode ?? '123456'); });
+  },
+  logout: () => logout(),
+  async savesetup() {
+    const pt = document.querySelector('input[name=pt]:checked')?.value;
+    if (!pt) return toast('Pick a pickup point');
+    const r = await safe(() => api('PATCH', '/me', { name: $('#nm2').value.trim() || undefined, type: $('#utype').value, campusId: $('#campus').value, defaultHandoverPointId: pt }));
+    if (r) { S.me = null; S.campus = null; S.setupCampus = null; toast('Saved', true); go('home'); }
+  },
+  lane(el) { S.lane = el.dataset.lane; store.set('lane', S.lane); remember({ lane: S.lane }); render(); },
+  async snap() {
+    const t = $('#snaptime').value;
+    const r = await safe(() => api('GET', `/campuses/${S.campus.id}/snap?lane=${S.lane}&time=${t}`));
+    if (r) $('#snapres').innerHTML = r.run ? `<div style="margin:10px -14px -14px">${runCard(r.run)}</div>` : `<p class="muted">No run with space. ${esc(r.alternative)}.</p>`;
+  },
+  opengroup() { const c = $('#gcode').value.trim(); if (c) go('group/' + c.toUpperCase()); },
+  inc(el) { changeQty(el.dataset.id, 1); },
+  dec(el) { changeQty(el.dataset.id, -1); },
+  async waitlist(el) { const r = await safe(() => api('POST', `/runs/${el.dataset.id}/waitlist`)); if (r) toast(`On the waitlist: ${r.waiting} waiting, a vehicle is added at ${r.vehicleAddedAt}`, true); },
+  async mklink(el) {
+    const r = await safe(() => api('POST', '/share-links', { runId: S.cart.runId, kitchenId: el.dataset.kitchen, handoverPointId: S.cart.pointId }));
+    if (r) { remember({ shareCode: r.code }); S.cart.shareCode = r.code; saveCart(); toast(`Group link ${r.code} created. Share the code with friends.`, true); go('group/' + r.code); }
+  },
+  leavegroup() { S.cart.shareCode = ''; saveCart(); render(); },
+  joingroup(el) {
+    if (S.cart.runId !== el.dataset.run) S.cart = { runId: el.dataset.run, items: {}, pointId: null, shareCode: '', useCredits: true };
+    S.cart.shareCode = el.dataset.code; saveCart(); render();
+  },
+  applycode() { S.cart.shareCode = $('#sharecode').value.trim().toUpperCase(); saveCart(); quote(); },
+  async place() {
+    $('#placebtn').disabled = true;
+    const r = await safe(() => api('POST', '/orders', orderBody()));
+    if (!r) { $('#placebtn').disabled = false; return; }
+    remember({ orderId: r.order.id, bagCode: r.order.bagCode });
+    S.cart = { runId: S.cart.runId, items: {}, pointId: S.cart.pointId, shareCode: '', useCredits: true }; saveCart();
+    if (r.payment.checkout?.paidByCredit) { toast('Paid with Bell credit', true); return go('order/' + r.order.id); }
+    paySheet(r.payment, r.payment.amountPaise, () => go('order/' + r.order.id));
+  },
+  closesheet() { $('#overlay').innerHTML = ''; const p = S.pendingPay; S.pendingPay = null; p?.onDone?.(); },
+  async paymock(el) {
+    const p = S.pendingPay; if (!p) return;
+    const ok = el.dataset.ok === '1';
+    const r = await safe(() => api('POST', `/payments/mock/${p.id}/${ok ? 'succeed' : 'fail'}`, ok ? { payerVpa: $('#vpa').value.trim() || undefined } : undefined));
+    if (!r) return;
+    toast(ok ? `Payment ${r.status.replace(/_/g, ' ')}` : 'Payment failed', ok);
+    $('#overlay').innerHTML = ''; S.pendingPay = null; S.me = null; p.onDone?.();
+  },
+  async collect(el) {
+    const r = await safe(() => api('POST', '/collect', { bagCode: el.dataset.bag }));
+    if (r) { toast(`Collected ${r.bagCode}`, true); render(); }
+  },
+  async delegate(el) {
+    const r = await safe(() => api('POST', `/me/orders/${el.dataset.id}/delegate`));
+    if (r) $('#delegatebox').innerHTML = `<div class="card" style="margin:12px 0 0"><div class="muted">Send your friend these. Valid until ${esc(tm(r.validUntil))}, ${r.maxAttempts} tries.</div>
+      <div class="row" style="margin-top:6px"><span>Bag <b class="mono">${esc(r.bagCode)}</b></span><span>Code <b class="mono" style="font-size:20px">${esc(r.delegateCode)}</b></span></div>
+      <div class="btns"><button class="btn sm ghost" data-a="collectdelegate" data-bag="${esc(r.bagCode)}" data-code="${esc(r.delegateCode)}">Test: collect with this code</button></div></div>`;
+  },
+  async collectdelegate(el) {
+    const r = await safe(() => api('POST', '/collect', { bagCode: el.dataset.bag, delegateCode: el.dataset.code }));
+    if (r) { toast(`Collected ${r.bagCode} (${r.how})`, true); render(); }
+  },
+  async leaving(el) {
+    const r = await safe(() => api('POST', `/me/orders/${el.dataset.id}/leaving-now`, { travelMode: el.dataset.mode }));
+    if (r) { toast(`Expected at the counter ${tm(r.expectedArrivalAt)}`, true); render(); }
+  },
+  async collectgroup() {
+    const codes = $('#groupbags').value.split(/[\s,]+/).map((s) => s.trim().toUpperCase()).filter(Boolean);
+    if (!codes.length) return toast('Enter at least one bag code');
+    const r = await safe(() => api('POST', '/collect/group', { bagCodes: codes }));
+    if (r) $('#groupres').innerHTML = r.results.map((x) => `<div class="row" style="padding:4px 0"><span class="mono">${esc(x.bagCode)}</span>${x.ok ? '<span class="chip ok">collected</span>' : `<span class="chip bad">${esc(x.error)}</span>`}</div>`).join('');
+  },
+  async buylb(el) {
+    const r = await safe(() => api('POST', `/last-bite/${el.dataset.id}/buy`));
+    if (r) paySheet(r.payment, r.pricePaise, () => render());
+  },
+  stafftab(el) { S.staffTab = el.dataset.tab; render(); },
+  async pack(el) {
+    const id = el.dataset.id;
+    const split = (sel) => ($(sel)?.value ?? '').split(/[\s,]+/).map((s) => s.trim()).filter(Boolean);
+    const hot = split(`#hot-${CSS.escape(id)}`), cold = split(`#cold-${CSS.escape(id)}`);
+    const r = await safe(() => api('POST', `/kitchen/batches/${id}/pack`, { ...(hot.length ? { hotContainerCodes: hot } : {}), ...(cold.length ? { coldContainerCodes: cold } : {}) }));
+    if (r) { toast(`Packed ${r.packages} packages${r.late ? ' (late)' : ''}`, !r.late); render(); }
+  },
+  async pickup(el) { const r = await safe(() => api('POST', `/rider/assignments/${el.dataset.id}/pickup`)); if (r) { remember({ assignmentId: el.dataset.id }); toast(r.alreadyDeparted ? 'Already picked up' : `Picked up ${r.packages} packages`, true); render(); } },
+  async leavedesk(el) { const r = await safe(() => api('POST', `/rider/assignments/${el.dataset.id}/leave-desk`)); if (r) { toast(`Left desk after ${r.minutesAtDesk} min`, true); render(); } },
+  deskbatch(el) { S.deskBatch = el.dataset.id; remember({ batchId: el.dataset.id }); render(); },
+  async arrival(el) {
+    const probes = $('#probes').value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [c, t] = l.split('='); return { containerCode: c.trim(), temperatureC: Number(t) }; });
+    const r = await safe(() => api('POST', `/desk/batches/${el.dataset.id}/arrival`, { vehicleAssignmentId: $('#va').value.trim(), probes }));
+    if (r) { toast(r.alreadyArrived ? 'Already scanned in' : `Scanned in · ${r.outOfRange} out of range · ${r.readySent} “Ready” sent`, !r.outOfRange); render(); }
+  },
+  async report(el) {
+    const r = await safe(() => api('GET', el.dataset.path));
+    if (r !== undefined) $('#reportout').innerHTML = `<p class="muted mono" style="margin:12px 0 4px">${esc(el.dataset.path)}</p>` + (Array.isArray(r) ? table(r) : `<pre class="json">${esc(JSON.stringify(r, null, 2))}</pre>`);
+  },
+  async trace() {
+    const code = $('#tracebag').value.trim().toUpperCase();
+    const r = await safe(() => api('GET', `/reports/bags/${encodeURIComponent(code)}`));
+    if (r) $('#reportout').innerHTML = `<p class="muted" style="margin:12px 0 4px">${r.events?.length ?? 0} Ledger scans</p>` + (r.events ? table(r.events.map((e) => ({ type: e.type, at: dt(e.occurred_at ?? e.occurredAt), by: e.actor ?? '', meta: e.meta ?? '' }))) : `<pre class="json">${esc(JSON.stringify(r, null, 2))}</pre>`);
+  },
+  async tick() { const r = await safe(() => api('POST', '/ops/tick')); if (r) $('#tickout').innerHTML = `<pre class="json">${esc(JSON.stringify(r, null, 2))}</pre>`; },
+  async send() {
+    const [, m, path, body] = EP[S.epIndex ?? 0];
+    document.querySelectorAll('[data-param]').forEach((el) => remember({ [el.dataset.param]: el.value.trim() }));
+    let b;
+    if (body) {
+      try { b = JSON.parse(fillParams($('#cbody').value)); } catch { return toast('Body is not valid JSON'); }
+    }
+    const url = fillParams(path);
+    if (PARAM.test(url)) { PARAM.lastIndex = 0; return toast('Fill in every parameter'); }
+    PARAM.lastIndex = 0;
+    let out;
+    try { out = { ok: true, data: await api(m, url, b) }; } catch (e) { out = { ok: false, data: e.body ?? { message: e.message } }; }
+    if (out.ok && url.startsWith('/auth/otp/verify') && out.data?.token) { setToken(out.data.token); S.roles = out.data.user.roles; store.set('roles', S.roles); S.me = null; }
+    const last = LOG[0];
+    $('#cout').innerHTML = `<div class="row"><span class="mono">${esc(m)} ${esc(url)}</span><span class="chip ${out.ok ? 'ok' : 'bad'}">${last?.status || 'ERR'} · ${last?.ms ?? 0}ms</span></div>
+      ${Array.isArray(out.data) && out.data.length && typeof out.data[0] === 'object' ? `<p class="muted">${out.data.length} rows</p>` + table(out.data.slice(0, 50)) : ''}
+      <pre class="json">${esc(JSON.stringify(out.data, null, 2))}</pre>`;
+  },
+};
+function changeQty(id, d) {
+  const q = Math.max(0, Math.min(10, (S.cart.items[id] || 0) + d));
+  if (q) S.cart.items[id] = q; else delete S.cart.items[id];
+  saveCart();
+  const run = S.menuCache[S.cart.runId];
+  const m = run?.menu.find((x) => x.id === id);
+  document.querySelectorAll(`[data-id="${CSS.escape(id)}"]`).forEach((b) => { const row = b.closest('.item'); if (row && m) row.outerHTML = itemRow(m); });
+  if (current === 'cart') { if (!cartCount()) render(); else quote(); }
+}
+const CHANGE = {
+  async campus(el) { S.setupCampus = el.value; render(); },
+  point(el) { S.cart.pointId = el.value; remember({ pointId: el.value }); saveCart(); loadActivity(S.cart.runId); },
+  credits(el) { S.cart.useCredits = el.checked; saveCart(); quote(); },
+  lbpoint(el) { go('lastbite/' + el.value); },
+  sdate(el) { S.staffDate = el.value; render(); },
+  ep(el) { S.epIndex = Number(el.value); render(); },
+  async lanesw(el) {
+    const r = await safe(() => api('PATCH', `/admin/campuses/${S.campus.id}/lanes/${el.dataset.lane}`, { enabled: el.checked }));
+    if (r) toast(`${el.dataset.lane} ${el.checked ? 'on' : 'off'} from the next run`, true); else el.checked = !el.checked;
+  },
+};
+document.addEventListener('click', (ev) => {
+  const a = ev.target.closest('[data-a]');
+  if (a && ACT[a.dataset.a]) { ev.preventDefault(); ev.stopPropagation(); ACT[a.dataset.a](a); return; }
+  const g = ev.target.closest('[data-go]');
+  if (g) { ev.preventDefault(); go(g.dataset.go); return; }
+  const b = ev.target.closest('[data-back]');
+  if (b) { ev.preventDefault(); go(b.dataset.back || 'home'); }
+});
+document.addEventListener('change', (ev) => { const k = ev.target.dataset?.change; if (k && CHANGE[k]) CHANGE[k](ev.target); });
+document.addEventListener('keydown', (ev) => {
+  if (ev.key !== 'Enter' || ev.target.tagName !== 'INPUT') return;
+  if (ev.target.id === 'phone') ACT.otp(); else if (ev.target.id === 'otp' || ev.target.id === 'nm') ACT.verify();
+});
+
+renderLog();
+render();
+}
+</script>
+</body>
+</html>

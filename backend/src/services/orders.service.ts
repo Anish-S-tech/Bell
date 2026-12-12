@@ -1,0 +1,338 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import type { Db, Tx } from '../db/client';
+import {
+  batchKitchens, creditEntries, deliveryBatches, handoverPoints, kitchens, menuItems, orderItems, orders, packages,
+  payments, refunds, runMenuItems, runs, shareLinks, users, runWaitlist, notifications, campusBlocks,
+} from '../db/schema';
+import { CLOCK, Clock, DB, GATEWAY } from '../common/tokens';
+import { bad, conflict, forbidden, notFound } from '../common/errors';
+import { PaymentGateway } from '../common/gateway';
+import { recordScan } from '../common/ledger';
+import { bagCode as newBagCode, digits, hashSecret } from '../domain/codes';
+import { quoteFee, smallItemViolation } from '../domain/pricing';
+import { addMin, istAt, istDate } from '../domain/time';
+import { CatalogService, LANE_POINT_TYPES } from './catalog.service';
+import { PaymentsService } from './payments.service';
+
+export interface OrderInput {
+  runId: string;
+  handoverPointId?: string;
+  shareLinkCode?: string;
+  items: { menuItemId: string; quantity: number }[];
+  useCredits?: boolean;
+}
+
+/** How long an unpaid order holds its place. */
+export const PAYMENT_HOLD_MIN = 10;
+/** Delegate codes last until the end of the run's Last-Bite time. */
+const DELEGATE_ATTEMPTS = 5;
+/** Average travel minutes to an outside restaurant, by mode. */
+const TRAVEL_MIN = { walk: 15, bike: 7 } as const;
+
+type Prepared = Awaited<ReturnType<OrdersService['prepare']>>;
+
+@Injectable()
+export class OrdersService {
+  constructor(
+    @Inject(DB) private db: Db,
+    @Inject(CLOCK) private clock: Clock,
+    @Inject(GATEWAY) private gateway: PaymentGateway,
+    private catalog: CatalogService,
+    private payments: PaymentsService,
+  ) {}
+
+  /** Price preview: food, own fee and window, before paying (SYS-003). Writes nothing. */
+  async quote(userId: string, input: OrderInput) {
+    const p = await this.prepare(this.db, userId, input);
+    return this.quoteView(p);
+  }
+
+  private quoteView(p: Prepared) {
+    return {
+      run: { id: p.run.id, name: p.run.name, lane: p.run.lane, readyAt: p.run.readyAt, windowEndAt: p.run.windowEndAt, orderBy: p.run.lockAt },
+      pickupPoint: { id: p.point.id, name: p.point.name },
+      kitchen: { id: p.mainKitchen.id, name: p.mainKitchen.name },
+      lines: p.lines.map((l) => ({ menuItemId: l.item.id, name: l.item.name, quantity: l.quantity, unitPricePaise: l.item.pricePaise, kitchen: l.kitchen.name })),
+      foodPaise: p.foodPaise,
+      feePaise: p.fee.feePaise,
+      creditUsedPaise: p.creditUsedPaise,
+      totalPaise: p.totalPaise,
+      onDemandFeePaise: p.rule.onDemandFeePaise,
+      youSavePaise: Math.max(0, p.rule.onDemandFeePaise - p.fee.feePaise),
+      notes: [p.fee.note, p.shareLink ? 'Group order: you pay only for your own items and fee.' : null].filter(Boolean),
+    };
+  }
+
+  /** Validates an order against every rule and computes its price. */
+  async prepare(tx: Tx, userId: string, input: OrderInput) {
+    const now = this.clock.now();
+    if (!input.items.length) throw bad('empty_basket', 'Add at least one item');
+    const user = await tx.query.users.findFirst({ where: eq(users.id, userId) });
+    if (!user) throw notFound('User');
+    const run = await tx.query.runs.findFirst({ where: eq(runs.id, input.runId) });
+    if (!run) throw notFound('Run');
+    if (run.status !== 'open' || now >= run.lockAt) throw conflict('run_closed', `${run.name} is not taking orders`, { orderBy: run.lockAt });
+    if (!(await this.catalog.laneEnabled(tx, run.campusId, run.lane))) throw conflict('lane_off', 'This lane is switched off by the college');
+
+    // Group link fixes the run, kitchen and pickup point.
+    let shareLink: typeof shareLinks.$inferSelect | undefined;
+    if (input.shareLinkCode) {
+      shareLink = await tx.query.shareLinks.findFirst({ where: eq(shareLinks.code, input.shareLinkCode.toUpperCase()) });
+      if (!shareLink) throw notFound('Group link');
+      if (shareLink.status !== 'open') throw conflict('link_closed', 'This group link is closed');
+      if (shareLink.runId !== run.id) throw bad('link_run_mismatch', 'This group link is for a different run');
+    }
+    const pointId = shareLink?.handoverPointId ?? input.handoverPointId ?? user.defaultHandoverPointId;
+    if (!pointId) throw bad('no_pickup_point', 'Choose a pickup point');
+    const point = await tx.query.handoverPoints.findFirst({ where: eq(handoverPoints.id, pointId) });
+    if (!point || !point.active || point.campusId !== run.campusId) throw bad('bad_pickup_point', 'That pickup point is not on this campus');
+    if (!LANE_POINT_TYPES[run.lane].includes(point.type)) throw bad('bad_pickup_point', `${point.name} does not serve ${run.lane} runs`);
+    if (run.womenOnly && !point.womenOnly) throw bad('bad_pickup_point', `${run.name} delivers only to the women's hostel desk`);
+    // SYS-059: deliveries to a hostel with a curfew must finish before it.
+    if (point.blockId) {
+      const block = await tx.query.campusBlocks.findFirst({ where: eq(campusBlocks.id, point.blockId) });
+      if (block?.curfew && run.windowEndAt > istAt(run.serviceDate, block.curfew)) {
+        throw bad('after_curfew', `${point.name} closes at ${block.curfew}; ${run.name} arrives after that`);
+      }
+    }
+
+    // Items must be on this run's menu and orderable.
+    const ids = input.items.map((i) => i.menuItemId);
+    if (new Set(ids).size !== ids.length) throw bad('duplicate_items', 'List each item once with a quantity');
+    const rows = await tx.select({ item: menuItems, kitchen: kitchens, available: runMenuItems.available })
+      .from(runMenuItems).innerJoin(menuItems, eq(menuItems.id, runMenuItems.menuItemId)).innerJoin(kitchens, eq(kitchens.id, menuItems.kitchenId))
+      .where(and(eq(runMenuItems.runId, run.id), inArray(runMenuItems.menuItemId, ids)));
+    const byId = new Map(rows.map((r) => [r.item.id, r]));
+    const lines = input.items.map((i) => {
+      const r = byId.get(i.menuItemId);
+      if (!r || !r.available || !r.item.active || !r.item.whitelisted || !r.kitchen.whitelisted || !r.kitchen.active) {
+        throw bad('item_unavailable', 'An item is not on this run', { menuItemId: i.menuItemId });
+      }
+      if (!Number.isInteger(i.quantity) || i.quantity < 1 || i.quantity > 10) throw bad('bad_quantity', 'Quantity must be 1-10');
+      return { item: r.item, kitchen: r.kitchen, quantity: i.quantity };
+    });
+
+    const mainKitchens = [...new Map(lines.filter((l) => l.kitchen.type !== 'instamart').map((l) => [l.kitchen.id, l.kitchen])).values()];
+    if (mainKitchens.length !== 1) throw bad('one_kitchen', 'An order takes food from exactly one kitchen (plus Instamart add-ons)');
+    const mainKitchen = mainKitchens[0];
+    if (shareLink && shareLink.kitchenId !== mainKitchen.id) throw bad('link_kitchen_mismatch', 'This group link orders from a different kitchen');
+    const hasInstamart = lines.some((l) => l.kitchen.type === 'instamart');
+    if (hasInstamart && run.lane !== 'L2') throw bad('instamart_lane', 'Instamart add-ons ride night runs only');
+    if ((run.lane === 'L1' || run.lane === 'L3') && point.kitchenId && point.kitchenId !== mainKitchen.id) {
+      throw bad('bad_pickup_point', `${point.name} only hands over food from its own kitchen`);
+    }
+    if (run.lane === 'L2' && mainKitchen.rideMinutes > 12) throw bad('kitchen_too_far', 'Kitchen is beyond a 12-minute ride');
+
+    for (const l of lines) {
+      if (run.lane === 'L2' && l.item.temperature === 'hot' && l.item.holdMinutes < 25) throw bad('poor_hold', `${l.item.name} does not hold heat long enough for a run`);
+      if (l.item.temperature === 'frozen' && !point.hasFreezer) throw bad('no_freezer', `${l.item.name} needs a freezer at ${point.name}`);
+    }
+    // SYS-061: outside food never competes with the canteen in a category it sells while open.
+    if (mainKitchen.type === 'restaurant' && run.lane !== 'L3') {
+      const open = await this.catalog.canteenCategoriesOpenAt(tx, run.campusId, run.readyAt);
+      const clash = lines.find((l) => l.kitchen.type === 'restaurant' && open.has(l.item.category));
+      if (clash) throw bad('canteen_category', `${clash.item.category} is sold by the canteen at that time`);
+    }
+
+    // Space on the run and in the kitchen's batch.
+    const taken = await this.catalog.placesTaken(tx, run.id);
+    if (taken >= run.capacity) {
+      const next = await this.catalog.snap(run.campusId, run.lane, addMin(run.readyAt, 1), tx);
+      throw conflict('run_full', `${run.name} is full`, { nextRun: next.run?.id !== run.id ? next.run : null, canWaitlist: run.isLastOfNight });
+    }
+    const [kc] = await tx.select({ n: sql<number>`count(*)::int` }).from(orders)
+      .where(and(eq(orders.runId, run.id), eq(orders.kitchenId, mainKitchen.id), inArray(orders.status, ['pending_payment', 'open'])));
+    if (kc.n >= mainKitchen.maxBatch) throw conflict('kitchen_full', `${mainKitchen.name} has reached its batch size for this run`);
+
+    // Price, fixed at checkout.
+    const rule = await this.catalog.feeRule(tx, run.campusId, run.lane, run.serviceDate);
+    const foodPaise = lines.reduce((s, l) => s + l.item.pricePaise * l.quantity, 0);
+    const feeBasePaise = lines.filter((l) => l.kitchen.type !== 'instamart').reduce((s, l) => s + l.item.pricePaise * l.quantity, 0);
+    if (smallItemViolation(rule, lines.map((l) => l.item.pricePaise), foodPaise, !!shareLink)) {
+      throw bad('small_basket', 'Items under ₹40 ride runs only in a basket of ₹40 or more, or in a group');
+    }
+    let hostPerk = false;
+    if (shareLink && shareLink.hostUserId === userId) {
+      hostPerk = (await this.distinctPaidMembers(tx, shareLink.id, userId)) >= rule.hostFreeMinMembers - 1;
+    }
+    const fee = quoteFee(rule, feeBasePaise, hostPerk);
+    let creditUsedPaise = 0;
+    if (input.useCredits) {
+      const balance = await this.creditBalance(tx, userId);
+      creditUsedPaise = Math.min(balance, foodPaise + fee.feePaise);
+    }
+    const totalPaise = foodPaise + fee.feePaise - creditUsedPaise;
+    return { user, run, point, shareLink, lines, mainKitchen, hasInstamart, rule, fee, foodPaise, feeBasePaise, creditUsedPaise, totalPaise };
+  }
+
+  /**
+   * Distinct paying members of a link, excluding one user. A member counts once per
+   * person, phone number and UPI ID, so one person with several accounts counts once (FM-18).
+   */
+  async distinctPaidMembers(tx: Tx, shareLinkId: string, excludeUserId?: string): Promise<number> {
+    const [r] = await tx.select({
+      users: sql<number>`count(distinct ${payments.userId})::int`,
+      phones: sql<number>`count(distinct coalesce(${payments.payerPhone}, ${payments.userId}::text))::int`,
+      vpas: sql<number>`count(distinct coalesce(${payments.payerVpa}, ${payments.userId}::text))::int`,
+    }).from(payments).innerJoin(orders, eq(orders.id, payments.orderId))
+      .where(and(eq(orders.shareLinkId, shareLinkId), eq(payments.status, 'captured'),
+        excludeUserId ? sql`${payments.userId} <> ${excludeUserId}` : sql`true`));
+    return Math.min(r.users, r.phones, r.vpas);
+  }
+
+  async creditBalance(tx: Tx, userId: string): Promise<number> {
+    const [r] = await tx.select({ s: sql<number>`coalesce(sum(${creditEntries.amountPaise}), 0)::int` }).from(creditEntries).where(eq(creditEntries.userId, userId));
+    return r.s;
+  }
+
+  /** Creates a Slot awaiting payment and a payment order on UPI rails. */
+  async create(userId: string, input: OrderInput) {
+    const created = await this.db.transaction(async (tx) => {
+      const p = await this.prepare(tx, userId, input);
+      const now = this.clock.now();
+
+      const [batch] = await tx.insert(deliveryBatches).values({ runId: p.run.id, handoverPointId: p.point.id })
+        .onConflictDoUpdate({ target: [deliveryBatches.runId, deliveryBatches.handoverPointId], set: { runId: p.run.id } }).returning();
+      const bkFor = async (kitchenId: string) => {
+        const [bk] = await tx.insert(batchKitchens).values({ batchId: batch.id, kitchenId })
+          .onConflictDoUpdate({ target: [batchKitchens.batchId, batchKitchens.kitchenId], set: { kitchenId } }).returning();
+        return bk;
+      };
+      const mainBk = await bkFor(p.mainKitchen.id);
+
+      const [order] = await tx.insert(orders).values({
+        userId, runId: p.run.id, batchId: batch.id, batchKitchenId: mainBk.id, kitchenId: p.mainKitchen.id,
+        shareLinkId: p.shareLink?.id ?? null, lane: p.run.lane, status: 'pending_payment', bagCode: newBagCode(),
+        foodPaise: p.foodPaise, feeBasePaise: p.feeBasePaise, feePaise: p.fee.feePaise, creditUsedPaise: p.creditUsedPaise,
+        totalPaise: p.totalPaise, onDemandFeePaise: p.rule.onDemandFeePaise, isHost: !!p.shareLink && p.shareLink.hostUserId === userId,
+        feeRuleSnapshot: { ...p.rule, hostPerkApplied: p.fee.hostPerkApplied }, createdAt: now,
+      }).returning();
+      await tx.insert(orderItems).values(p.lines.map((l) => ({
+        orderId: order.id, menuItemId: l.item.id, kitchenId: l.kitchen.id, nameSnapshot: l.item.name,
+        unitPricePaise: l.item.pricePaise, quantity: l.quantity, temperature: l.item.temperature,
+      })));
+
+      // Packages: one per kitchen and temperature. Hot crate for hot/ambient, cold box for cold/frozen.
+      const groups = new Map<string, { bkId: string; temperature: 'hot' | 'cold' }>();
+      for (const l of p.lines) {
+        const bk = l.kitchen.type === 'instamart' ? await bkFor(l.kitchen.id) : mainBk;
+        const t = l.item.temperature === 'cold' || l.item.temperature === 'frozen' ? 'cold' : 'hot';
+        groups.set(`${bk.id}:${t}`, { bkId: bk.id, temperature: t });
+      }
+      let n = 0;
+      for (const g of groups.values()) {
+        n++;
+        await tx.insert(packages).values({ orderId: order.id, batchKitchenId: g.bkId, temperature: g.temperature, label: `${order.bagCode}-${g.temperature === 'hot' ? 'H' : 'C'}${n}` });
+      }
+
+      if (p.creditUsedPaise > 0) {
+        await tx.insert(creditEntries).values({ userId, orderId: order.id, amountPaise: -p.creditUsedPaise, reason: 'redeemed', createdAt: now });
+      }
+      return { order, p };
+    });
+
+    const { order, p } = created;
+    if (order.totalPaise === 0) {
+      // Fully paid by credits: no gateway call.
+      const providerOrderId = `credit_${order.id}`;
+      await this.db.insert(payments).values({ orderId: order.id, userId, provider: 'credit', providerOrderId, amountPaise: 0, status: 'created', payerPhone: p.user.phone });
+      await this.payments.capture(providerOrderId, { payerPhone: p.user.phone });
+      return { order: await this.orderView(order.id, userId), payment: { provider: 'credit', providerOrderId, amountPaise: 0, checkout: { paidByCredit: true } } };
+    }
+    const g = await this.gateway.createOrder(order.totalPaise, order.bagCode);
+    await this.db.insert(payments).values({ orderId: order.id, userId, provider: g.provider, providerOrderId: g.providerOrderId, amountPaise: order.totalPaise, status: 'created', createdAt: this.clock.now() });
+    return { order: await this.orderView(order.id, userId), payment: g };
+  }
+
+  /** One-time delegate code so a friend can collect (SYS-005). Shown once; stored hashed. */
+  async issueDelegateCode(userId: string, orderId: string) {
+    const order = await this.ownOrder(userId, orderId);
+    if (['collected', 'last_bite', 'refunded', 'expired', 'pending_payment'].includes(order.status)) throw conflict('not_collectable', 'This order cannot be collected now');
+    const run = await this.db.query.runs.findFirst({ where: eq(runs.id, order.runId) });
+    const code = digits(6);
+    await this.db.update(orders).set({ delegateCodeHash: hashSecret(code), delegateExpiresAt: run!.lastBiteAt, delegateAttempts: 0 }).where(eq(orders.id, order.id));
+    return { bagCode: order.bagCode, delegateCode: code, validUntil: run!.lastBiteAt, maxAttempts: DELEGATE_ATTEMPTS };
+  }
+
+  /** L3: "leaving now" with walk or bike sets when the restaurant finishes the food. */
+  async leavingNow(userId: string, orderId: string, mode: 'walk' | 'bike') {
+    const order = await this.ownOrder(userId, orderId);
+    if (order.lane !== 'L3') throw bad('not_l3', '"Leaving now" is for outside pickup');
+    if (!['open', 'locked'].includes(order.status)) throw conflict('bad_state', 'This order is not waiting for you to leave');
+    const now = this.clock.now();
+    const eta = addMin(now, TRAVEL_MIN[mode]);
+    await this.db.transaction(async (tx) => {
+      await tx.update(orders).set({ leavingAt: now, travelMode: mode, expectedArrivalAt: eta, status: 'locked' }).where(eq(orders.id, order.id));
+      await recordScan(tx, { type: 'leaving_now', at: now, actorUserId: userId, runId: order.runId, orderId: order.id, meta: { mode, eta } });
+      const k = await tx.query.kitchens.findFirst({ where: eq(kitchens.id, order.kitchenId) });
+      await tx.insert(notifications).values({
+        toPhone: k?.whatsappPhone ?? null, runId: order.runId, orderId: order.id, channel: 'whatsapp', kind: 'run_sheet',
+        body: `Bag ${order.bagCode}: guest leaving now by ${mode}, arriving about ${eta.toISOString()}. Have the food ready within 5 minutes of arrival.`, createdAt: now,
+      });
+    });
+    return { expectedArrivalAt: eta, readyWithinMinutesOfArrival: 5 };
+  }
+
+  async joinWaitlist(userId: string, runId: string) {
+    const run = await this.db.query.runs.findFirst({ where: eq(runs.id, runId) });
+    if (!run) throw notFound('Run');
+    if (!run.isLastOfNight) throw bad('not_last_run', 'Only the night\'s last run has a waitlist');
+    if (run.status !== 'open' || this.clock.now() >= run.lockAt) throw conflict('run_closed', 'This run is closed');
+    await this.db.insert(runWaitlist).values({ runId, userId, createdAt: this.clock.now() }).onConflictDoNothing();
+    const [r] = await this.db.select({ n: sql<number>`count(*)::int` }).from(runWaitlist).where(and(eq(runWaitlist.runId, runId), sql`${runWaitlist.notifiedAt} is null`));
+    return { waiting: r.n, vehicleAddedAt: 6 };
+  }
+
+  async ownOrder(userId: string, orderId: string) {
+    const order = await this.db.query.orders.findFirst({ where: eq(orders.id, orderId) });
+    if (!order) throw notFound('Order');
+    if (order.userId !== userId) throw forbidden('Not your order');
+    return order;
+  }
+
+  async listMine(userId: string, limit = 30) {
+    const rows = await this.db.select({ o: orders, runName: runs.name, readyAt: runs.readyAt, windowEndAt: runs.windowEndAt, point: handoverPoints.name, kitchen: kitchens.name })
+      .from(orders).innerJoin(runs, eq(runs.id, orders.runId)).innerJoin(deliveryBatches, eq(deliveryBatches.id, orders.batchId))
+      .innerJoin(handoverPoints, eq(handoverPoints.id, deliveryBatches.handoverPointId)).innerJoin(kitchens, eq(kitchens.id, orders.kitchenId))
+      .where(eq(orders.userId, userId)).orderBy(desc(orders.createdAt)).limit(limit);
+    return rows.map((r) => ({
+      id: r.o.id, bagCode: r.o.bagCode, status: r.o.status, lane: r.o.lane, run: r.runName, kitchen: r.kitchen, pickupPoint: r.point,
+      readyAt: r.readyAt, windowEndAt: r.windowEndAt, totalPaise: r.o.totalPaise, createdAt: r.o.createdAt,
+    }));
+  }
+
+  /** Full order with its receipt. The receipt lives in the app, never on the bag (SYS-053). */
+  async orderView(orderId: string, userId: string) {
+    const order = await this.ownOrder(userId, orderId);
+    const [run, batch, kitchen, items, pkgs, pays, credits] = await Promise.all([
+      this.db.query.runs.findFirst({ where: eq(runs.id, order.runId) }),
+      this.db.query.deliveryBatches.findFirst({ where: eq(deliveryBatches.id, order.batchId) }),
+      this.db.query.kitchens.findFirst({ where: eq(kitchens.id, order.kitchenId) }),
+      this.db.select().from(orderItems).where(eq(orderItems.orderId, order.id)),
+      this.db.select().from(packages).where(eq(packages.orderId, order.id)),
+      this.db.select().from(payments).where(eq(payments.orderId, order.id)),
+      this.db.select().from(creditEntries).where(and(eq(creditEntries.orderId, order.id), sql`${creditEntries.userId} = ${userId}`)),
+    ]);
+    const point = await this.db.query.handoverPoints.findFirst({ where: eq(handoverPoints.id, batch!.handoverPointId) });
+    const refundRows = pays.length ? await this.db.select().from(refunds).where(inArray(refunds.paymentId, pays.map((p) => p.id))) : [];
+    return {
+      id: order.id, bagCode: order.bagCode, status: order.status, lane: order.lane,
+      run: { id: run!.id, name: run!.name, orderBy: run!.lockAt, readyAt: run!.readyAt, windowEndAt: run!.windowEndAt },
+      pickupPoint: { id: point!.id, name: point!.name }, kitchen: { id: kitchen!.id, name: kitchen!.name },
+      groupOrder: !!order.shareLinkId, isHost: order.isHost,
+      items: items.map((i) => ({ name: i.nameSnapshot, quantity: i.quantity, unitPricePaise: i.unitPricePaise })),
+      packages: pkgs.map((p) => ({ label: p.label, temperature: p.temperature, status: p.status })),
+      receipt: {
+        foodPaise: order.foodPaise, feePaise: order.feePaise, creditUsedPaise: order.creditUsedPaise, totalPaise: order.totalPaise,
+        paidAt: order.paidAt, payment: pays.find((p) => p.status === 'captured')?.provider ?? null,
+        refunds: refundRows.map((r) => ({ amountPaise: r.amountPaise, reason: r.reason, status: r.status })),
+        creditsEarned: credits.filter((c) => c.amountPaise > 0).map((c) => ({ amountPaise: c.amountPaise, reason: c.reason })),
+      },
+      leavingAt: order.leavingAt, expectedArrivalAt: order.expectedArrivalAt,
+      collectedAt: order.collectedAt, collectedBySomeoneElse: !!order.collectedByUserId && order.collectedByUserId !== userId,
+    };
+  }
+
+  serviceDateToday() { return istDate(this.clock.now()); }
+}

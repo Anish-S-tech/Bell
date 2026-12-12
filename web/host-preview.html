@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#fc8019" />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Bell · Host app integration preview</title>
+  </head>
+  <body>
+    <div class="stage">
+      <aside class="console" id="console" aria-label="Integration console">
+        <header class="console-head">
+          <span class="console-mark" aria-hidden="true">
+            <svg width="34" height="34" viewBox="0 0 40 40"><rect width="40" height="40" rx="11" fill="#fc8019"/><path d="M20 9c-5 0-8.5 3.8-8.5 8.6v5.2L9 27h22l-2.5-4.2v-5.2C28.5 12.8 25 9 20 9z" fill="#fff"/><circle cx="20" cy="30.5" r="2.8" fill="#fff"/></svg>
+          </span>
+          <div>
+            <h1>Bell as a host-app tab</h1>
+            <p>Bell runs in the phone on the right as a fourth tab, next to the host's own sections. It talks to the host through <code>/sdk/bell-tab.js</code>.</p>
+          </div>
+        </header>
+
+        <section class="panel">
+          <h2>Session</h2>
+          <p class="hint">When Bell has no session it sends <code>auth-required</code>. The host replies with a Bell token from its token exchange (simulated here with the development OTP for a seeded student).</p>
+          <div class="row">
+            <label class="switch-row"><input type="checkbox" id="sso" checked /> <span>Host is signed in (single sign-on)</span></label>
+          </div>
+          <div class="row">
+            <button class="btn" id="signin">Sign in to Bell now</button>
+            <button class="btn ghost" id="signout">Sign out of Bell</button>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2>Theme</h2>
+          <div class="seg" id="theme" role="radiogroup" aria-label="Host theme">
+            <button data-v="light" class="on" role="radio" aria-checked="true">Light</button>
+            <button data-v="dark" role="radio" aria-checked="false">Dark</button>
+            <button data-v="system" role="radio" aria-checked="false">Device</button>
+          </div>
+          <div class="swatches" id="accent" aria-label="Accent colour">
+            <button data-v="#fc8019" style="--c:#fc8019" class="on" aria-label="Orange"></button>
+            <button data-v="#e23744" style="--c:#e23744" aria-label="Red"></button>
+            <button data-v="#5b2fc4" style="--c:#5b2fc4" aria-label="Purple"></button>
+            <button data-v="#0f9d6e" style="--c:#0f9d6e" aria-label="Green"></button>
+            <button data-v="#2a7de1" style="--c:#2a7de1" aria-label="Blue"></button>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2>Deep links and navigation</h2>
+          <div class="row wrap">
+            <button class="chip" data-nav="/">Runs</button>
+            <button class="chip" data-nav="/search?q=biryani&amp;label=Biryani">Search “biryani”</button>
+            <button class="chip" data-nav="/last-bite">Last-Bite</button>
+            <button class="chip" data-nav="/orders">Orders</button>
+            <button class="chip" data-nav="/cart">Cart</button>
+          </div>
+          <div class="row">
+            <button class="btn ghost" id="back">◀ Device back</button>
+            <span class="hint" id="backres"></span>
+          </div>
+        </section>
+
+        <section class="panel grow">
+          <div class="log-head"><h2>Events from Bell <span id="count" class="count">0</span></h2><button class="link" id="clear">Clear</button></div>
+          <ol class="log" id="log" aria-live="polite"></ol>
+        </section>
+      </aside>
+
+      <div class="device-wrap">
+        <div class="device" id="device">
+          <div class="statusbar" aria-hidden="true"><b id="clock">9:41</b><span>●●● 5G ▮</span></div>
+          <div class="host" id="host">
+            <!-- Host sections -->
+            <section class="panelview on" data-tab="food">
+              <header class="host-head">
+                <div class="loc"><svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg><div><b>Hostel · Cauvery Block</b><small>Kaveri Institute of Technology, Chennai</small></div></div>
+                <span class="avatar" aria-hidden="true">AK</span>
+              </header>
+              <div class="host-search">Search for “Dosa”</div>
+              <button class="promo" data-open-bell="/">
+                <span class="promo-tag">NEW</span>
+                <span class="promo-copy"><b>Bell: campus food on a timetable</b><small>Pre-order before the cut-off, pay only your share, collect at your hostel desk.</small><em>Open Bell →</em></span>
+                <img src="/img/food/masala-dosa.jpg" alt="" />
+              </button>
+              <h3 class="host-title">What's on your mind?</h3>
+              <div class="cats" id="cats"></div>
+              <h3 class="host-title">Restaurants near you</h3>
+              <div class="rest" id="rest"></div>
+            </section>
+
+            <section class="panelview" data-tab="instamart">
+              <header class="host-head mart"><div><b>Instamart</b><small>Groceries in minutes</small></div></header>
+              <div class="host-search">Search for “chips”</div>
+              <div class="grid" id="mart"></div>
+            </section>
+
+            <section class="panelview" data-tab="dineout">
+              <header class="host-head dine"><div><b>Dineout</b><small>Table bookings near campus</small></div></header>
+              <div class="rest" id="dine"></div>
+            </section>
+
+            <section class="panelview bellview" data-tab="bell" id="bellview" aria-label="Bell"></section>
+          </div>
+
+          <nav class="tabbar" aria-label="Host tabs">
+            <button data-tab="food" class="on"><svg viewBox="0 0 24 24"><path d="M7 2v8a3 3 0 0 0 2 2.8V22h2V12.8A3 3 0 0 0 13 10V2h-2v7h-1V2H9v7H8V2zm10 0c-2 0-3 2.5-3 5.5V13h2v9h2V2z"/></svg><span>Food</span></button>
+            <button data-tab="instamart"><svg viewBox="0 0 24 24"><path d="M5 7h14l-1.5 12.5a2 2 0 0 1-2 1.5h-7a2 2 0 0 1-2-1.5zM9 7V6a3 3 0 0 1 6 0v1h-2V6a1 1 0 0 0-2 0v1z"/></svg><span>Instamart</span></button>
+            <button data-tab="dineout"><svg viewBox="0 0 24 24"><path d="M4 3h16v2H4zm1 4h14l-1 6H6zm2 8h10v6h-2v-4H9v4H7z"/></svg><span>Dineout</span></button>
+            <button data-tab="bell"><svg viewBox="0 0 24 24"><path d="M12 3c-3.3 0-5.6 2.5-5.6 5.7v3.4L4.8 15h14.4l-1.6-2.9V8.7C17.6 5.5 15.3 3 12 3zm0 18a2.2 2.2 0 0 0 2.2-2H9.8a2.2 2.2 0 0 0 2.2 2z"/></svg><span>Bell</span><i class="tab-new">NEW</i><i class="tab-badge" id="badge" hidden>0</i></button>
+          </nav>
+        </div>
+        <p class="device-note">Tap the <b>Bell</b> tab. It loads lazily the first time it is opened.</p>
+      </div>
+    </div>
+    <script src="/sdk/bell-tab.js"></script>
+    <script type="module" src="/src/host-preview/main.ts"></script>
+  </body>
+</html>
