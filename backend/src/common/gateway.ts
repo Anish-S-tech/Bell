@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'crypto';
 import { randomCode } from '../domain/codes';
+import { isDevelopment } from './env';
 
 export interface GatewayOrder { provider: string; providerOrderId: string; amountPaise: number; checkout: Record<string, unknown> }
 
@@ -22,7 +23,8 @@ export class MockGateway implements PaymentGateway {
     };
   }
   async refund() { return { providerRefundId: `mock_rfnd_${randomCode(10)}` }; }
-  verifyWebhook() { return true; }
+  /** The mock never receives webhooks (payments are confirmed through /payments/mock), so it accepts none. */
+  verifyWebhook(_rawBody: Buffer, _signature: string | undefined) { return false; }
 }
 
 export class RazorpayGateway implements PaymentGateway {
@@ -64,5 +66,10 @@ export function gatewayFromEnv(): PaymentGateway {
     if (!RAZORPAY_KEY_ID || !RAZORPAY_KEY_SECRET || !RAZORPAY_WEBHOOK_SECRET) throw new Error('Razorpay keys missing in .env');
     return new RazorpayGateway(RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET);
   }
+  if (process.env.PAYMENT_PROVIDER && process.env.PAYMENT_PROVIDER !== 'mock') {
+    throw new Error(`Unknown PAYMENT_PROVIDER "${process.env.PAYMENT_PROVIDER}": use "razorpay", or "mock" in development`);
+  }
+  // Mock payments confirm without real money, so they run only on a development server.
+  if (!isDevelopment()) throw new Error('Mock payments need NODE_ENV=development. Set PAYMENT_PROVIDER=razorpay with its keys.');
   return new MockGateway();
 }

@@ -6,6 +6,8 @@ import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module';
+import { isDevelopment } from './common/env';
+import { clockShiftMs, SystemClock } from './common/tokens';
 
 /** Finds a sibling folder of backend/ whether running from src (tsx) or dist/src (node). */
 const sibling = (...parts: string[]) =>
@@ -17,11 +19,16 @@ const WEB_DIR = process.env.WEB_DIST ?? sibling('web', 'dist');
 const TESTER_DIR = sibling('frontend');
 
 async function bootstrap() {
-  if (process.env.NODE_ENV === 'production' && (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32)) {
-    throw new Error('Set a JWT_SECRET of at least 32 characters in production');
+  const dev = isDevelopment();
+  if (!dev && (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32)) {
+    throw new Error('Set a JWT_SECRET of at least 32 characters (or NODE_ENV=development on a local machine)');
   }
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
-  app.enableCors();
+  // CORS: the web app is served from this same server, so browsers need no CORS for it.
+  // Other origins (a separate web host, the SDK's host app) must be listed in CORS_ORIGINS.
+  // Development allows any origin so local tools keep working.
+  const corsOrigins = (process.env.CORS_ORIGINS ?? '').split(/[\s,]+/).filter((o) => /^https?:\/\/[^\s/]+$/.test(o));
+  app.enableCors({ origin: corsOrigins.length ? corsOrigins : dev });
   app.enableShutdownHooks();
 
   // Web host apps that may show Bell as a tab in an <iframe> (space-separated origins).
@@ -32,7 +39,7 @@ async function bootstrap() {
     next();
   });
 
-  const tester = process.env.NODE_ENV !== 'production' ? TESTER_DIR : undefined;
+  const tester = dev ? TESTER_DIR : undefined;
   if (tester) app.useStaticAssets(tester, { prefix: '/app/' });
 
   if (WEB_DIR) {
@@ -55,6 +62,8 @@ async function bootstrap() {
   const port = Number(process.env.PORT ?? 3000);
   await app.listen(port);
   console.log(`Swiggy Bell API on http://localhost:${port}`);
+  if (clockShiftMs()) console.warn(`Clock shifted by ${clockShiftMs() / 60_000} minutes (BELL_CLOCK_SHIFT_MIN): business time is ${new SystemClock().now().toISOString()}.`);
+  if (dev) console.warn(`Development mode (NODE_ENV=${process.env.NODE_ENV}): login code is always 123456 and mock payments are on. Never expose this server.`);
   if (WEB_DIR) console.log(`Bell app on http://localhost:${port}/`);
   else console.log('Bell app not built yet: run `npm run build` in web/ (or `npm run dev` there for development)');
   if (tester) console.log(`API test tool on http://localhost:${port}/app/`);

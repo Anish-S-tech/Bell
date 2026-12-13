@@ -115,7 +115,7 @@ export async function density(db: Db, campusId: string, from: string, to: string
 /** Trace one bag through every scan. A missing bag is traced to its last scan. */
 export async function traceBag(db: Db, bagCode: string) {
   const [order] = await rows<any>(db, sql`
-    select o.id, o.bag_code, o.status, o.lane, r.name as run, r.service_date, r.ready_at, h.name as pickup_point, k.name as kitchen,
+    select o.id, o.bag_code, o.status, o.lane, r.campus_id, r.name as run, r.service_date, r.ready_at, h.name as pickup_point, k.name as kitchen,
            o.collected_at, cu.name as collected_by
     from orders o join runs r on r.id = o.run_id join delivery_batches b on b.id = o.batch_id
     join handover_points h on h.id = b.handover_point_id join kitchens k on k.id = o.kitchen_id

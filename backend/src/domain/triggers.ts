@@ -2,7 +2,7 @@
  * SS-3 trigger engine (rules first). Signals are internal; the message never names the
  * mess, its dishes or its quality (SYS-070) and shows prices only, no budget labels.
  */
-import { istClock, rupees } from './time';
+import { istClock, istHour, rupees } from './time';
 
 export interface TriggerInput {
   runName: string;
@@ -25,7 +25,9 @@ export type TriggerRule = 'replacement_meals' | 'desserts_and_drinks' | 'exam_la
 
 export function pickRule(i: TriggerInput): TriggerRule {
   if (i.lane === 'L3') return 'weekend_outing';
-  if (i.examWeek && i.readyAt.getUTCHours() >= 18) return 'exam_late_run';
+  // "Late" in IST: from 6 PM through the small hours (the 12:15 AM exam run counts).
+  const h = istHour(i.readyAt);
+  if (i.examWeek && (h >= 18 || h < 5)) return 'exam_late_run';
   if (i.menuFactor >= 1.2) return 'replacement_meals';
   if (i.menuFactor <= 0.85) return 'desserts_and_drinks';
   if (i.dayOfMonth >= 25) return 'month_end_bowls';

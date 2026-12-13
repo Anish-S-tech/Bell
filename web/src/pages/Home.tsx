@@ -6,7 +6,7 @@ import { CardSkeletons, Empty, ErrorState, Img, useNow } from '../components/ui'
 import { RunCard } from '../components/food';
 import { api } from '../lib/api';
 import { CATEGORIES, img, kitchenImage, runCover } from '../lib/images';
-import { countdown, LANE_SHORT, minutesUntil, rupees, time } from '../lib/format';
+import { countdown, dayLabel, LANE_SHORT, minutesUntil, rupees, time } from '../lib/format';
 import { useAuth, useCampus } from '../state/auth';
 import { useToast } from '../state/toast';
 import type { Lane, RunSummary } from '../lib/types';
@@ -73,9 +73,9 @@ export default function Home() {
       {savings.data && savings.data.allTime.orders === 0 && (
         <section className="container">
           <ol className="how">
-            <li><span className="how-icon"><CalendarClock size={20} /></span><b>Pick a run</b><small>Fixed times, a few kitchens</small></li>
-            <li><span className="how-icon"><Wallet size={20} /></span><b>Pay your share</b><small>One trip, lower fee</small></li>
-            <li><span className="how-icon"><PackageCheck size={20} /></span><b>Scan to collect</b><small>Sealed bag, at your desk</small></li>
+            <li><span className="how-icon"><CalendarClock size={20} /></span><b>Order before the cut-off</b><small>Each run has a fixed "order by" time. Cancel free until then.</small></li>
+            <li><span className="how-icon"><Wallet size={20} /></span><b>Cooked as one batch</b><small>Everyone at your desk shares one trip, so the fee is lower.</small></li>
+            <li><span className="how-icon"><PackageCheck size={20} /></span><b>Collect your own bag</b><small>We alert you when it reaches your desk. Scan its code to take it.</small></li>
           </ol>
         </section>
       )}
@@ -143,7 +143,8 @@ export default function Home() {
         {failed?.error ? <ErrorState error={failed.error} retry={() => laneRuns.forEach((q) => q.refetch())} />
           : loading ? <div className="grid-runs"><CardSkeletons n={3} /></div>
           : openNow.length ? <div className="grid-runs">{openNow.map(card)}</div>
-          : <Empty image={img('filter-coffee')} title="No run is taking orders right now" text={later[0] ? `Next up: ${later[0].name} opens before ${time(later[0].orderBy)}.` : 'Check back soon. Runs open a few hours before they arrive.'} />}
+          : <Empty image={img('filter-coffee')} title="No run is taking orders right now"
+              text={later[0] ? `Next: ${later[0].name} takes orders from ${dayLabel(later[0].opensAt).toLowerCase()} ${time(later[0].opensAt)} until ${time(later[0].orderBy)}, and reaches your desk at ${time(later[0].readyAt)}.` : 'Nothing more is scheduled today. Runs open a few hours before they arrive, so check back tomorrow.'} />}
 
         {later.length > 0 && (<>
           <h2 className="section-title">Coming up</h2>

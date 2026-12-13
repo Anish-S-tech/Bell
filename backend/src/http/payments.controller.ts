@@ -4,6 +4,9 @@ import type { Request } from 'express';
 import { z } from 'zod';
 import { parse } from '../common/validate';
 import { PaymentsService } from '../services/payments.service';
+import { isDevelopment } from '../common/env';
+
+const mockOff = () => process.env.PAYMENT_PROVIDER === 'razorpay' || !isDevelopment();
 
 @Controller('payments')
 export class PaymentsController {
@@ -19,14 +22,14 @@ export class PaymentsController {
   /** Development only: pretend the UPI payment went through. */
   @Post('mock/:providerOrderId/succeed')
   mockSucceed(@Param('providerOrderId') id: string, @Body() body: unknown) {
-    if (process.env.PAYMENT_PROVIDER === 'razorpay' || process.env.NODE_ENV === 'production') throw new ForbiddenException('Mock payments are off');
+    if (mockOff()) throw new ForbiddenException('Mock payments are off');
     const b = parse(z.object({ payerVpa: z.string().max(80).optional(), payerPhone: z.string().max(15).optional() }).default({}), body ?? {});
     return this.payments.capture(id, b);
   }
 
   @Post('mock/:providerOrderId/fail')
   mockFail(@Param('providerOrderId') id: string) {
-    if (process.env.PAYMENT_PROVIDER === 'razorpay' || process.env.NODE_ENV === 'production') throw new ForbiddenException('Mock payments are off');
+    if (mockOff()) throw new ForbiddenException('Mock payments are off');
     return this.payments.fail(id);
   }
 }

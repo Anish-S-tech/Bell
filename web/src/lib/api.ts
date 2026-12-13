@@ -73,7 +73,7 @@ export const api = {
   lastBite: (pointId: string) => get<T.LastBiteListing[]>(`/pickup-points/${pointId}/last-bite`),
 
   me: () => get<T.Me>('/me'),
-  updateMe: (b: Partial<{ name: string; type: T.Me['type']; campusId: string; defaultHandoverPointId: string }>) => patch<T.Me>('/me', b),
+  updateMe: (b: Partial<{ name: string; type: T.Me['type']; campusId: string; joinCode: string; defaultHandoverPointId: string }>) => patch<T.Me>('/me', b),
   credits: () => get<T.Credits>('/me/credits'),
   savings: () => get<T.Savings>('/me/savings'),
   notifications: () => get<T.Notification[]>('/me/notifications'),
@@ -83,12 +83,12 @@ export const api = {
   orders: () => get<T.OrderListItem[]>('/me/orders'),
   order: (id: string) => get<T.OrderView>(`/me/orders/${id}`),
   delegate: (id: string) => post<T.DelegateCode>(`/me/orders/${id}/delegate`),
+  cancelOrder: (id: string) => post<T.CancelResult>(`/me/orders/${id}/cancel`),
   leavingNow: (id: string, travelMode: 'walk' | 'bike') => post<{ expectedArrivalAt: string; readyWithinMinutesOfArrival: number }>(`/me/orders/${id}/leaving-now`, { travelMode }),
   waitlist: (runId: string) => post<{ waiting: number; vehicleAddedAt: number }>(`/runs/${runId}/waitlist`),
   createShareLink: (b: { runId: string; kitchenId: string; handoverPointId: string }) => post<T.ShareLinkCreated>('/share-links', b),
   shareLink: (code: string) => get<T.ShareLinkView>(`/share-links/${enc(code)}`),
   collect: (bagCode: string, delegateCode?: string) => post<T.CollectResult>('/collect', { bagCode, ...(delegateCode ? { delegateCode } : {}) }),
-  collectGroup: (bagCodes: string[]) => post<{ results: ({ ok: true } & T.CollectResult | { ok: false; bagCode: string; error: string })[] }>('/collect/group', { bagCodes }),
   buyLastBite: (id: string) => post<{ payment: T.GatewayPayment; pricePaise: number }>(`/last-bite/${id}/buy`),
 
   mockPay: (providerOrderId: string, payerVpa?: string) => post<{ status: string }>(`/payments/mock/${enc(providerOrderId)}/succeed`, payerVpa ? { payerVpa } : {}),
@@ -96,6 +96,8 @@ export const api = {
 
   // Partner
   runSheets: (date: string) => get<T.RunSheet[]>(`/kitchen/run-sheets${q({ date })}`),
+  kitchenMenus: (date: string) => get<T.KitchenMenuRow[]>(`/kitchen/menus${q({ date })}`),
+  setSoldOut: (runId: string, itemId: string, soldOut: boolean) => patch<{ soldOut: boolean }>(`/kitchen/runs/${runId}/items/${itemId}`, { soldOut }),
   pack: (id: string, b: { hotContainerCodes?: string[]; coldContainerCodes?: string[] }) => post<T.PackResult>(`/kitchen/batches/${id}/pack`, b),
   riderAssignments: (date: string) => get<T.RiderAssignment[]>(`/rider/assignments${q({ date })}`),
   pickup: (id: string) => post<{ departedAt: string; packages?: number; alreadyDeparted?: boolean }>(`/rider/assignments/${id}/pickup`),
@@ -117,6 +119,9 @@ export const api = {
   payouts: (campusId: string, month: string) => get<T.PayoutRow[]>(`/reports/campuses/${campusId}/attendant-payouts${q({ month })}`),
   traceBag: (code: string) => get<T.BagTrace>(`/reports/bags/${enc(code)}`),
   tick: () => post<T.TickResult>('/ops/tick'),
+  joinCode: (campusId: string) => get<{ campusId: string; joinCode: string | null }>(`/admin/campuses/${campusId}/join-code`),
+  rotateJoinCode: (campusId: string) => post<{ campusId: string; joinCode: string }>(`/admin/campuses/${campusId}/join-code/rotate`),
+  updateMember: (campusId: string, b: { phone: string; womenOnlyAccess: boolean }) => patch<T.MemberResult>(`/admin/campuses/${campusId}/members`, b),
 };
 
 /** Friendly copy for the API's stable error codes. */
@@ -138,6 +143,13 @@ const FRIENDLY: Record<string, string> = {
   otp_expired: 'That code has expired. Request a new one.',
   instamart_lane: 'Instamart add-ons ride night runs only.',
   kitchen_too_far: 'That kitchen is too far for this run.',
+  women_only: "This is for the women's hostel's verified residents. Ask your warden to add your number.",
+  campus_locked: 'Your college is set. Ask your college to move your account.',
+  sold_out: 'A dish in your cart just sold out. Remove it to continue.',
+  kitchen_closed: 'That kitchen is closed when this run is cooked. Pick another run or kitchen.',
+  past_cutoff: 'The kitchen has started cooking, so this order can no longer be cancelled.',
+  not_cancellable: 'This order can no longer be cancelled.',
+  not_your_bag: "This is someone else's bag. Ask its owner for their delegate code.",
 };
 export function errorMessage(e: unknown): string {
   if (e instanceof ApiError) return FRIENDLY[e.code] ?? e.message;

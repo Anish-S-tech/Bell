@@ -1,8 +1,7 @@
-import { useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Copy, Share2, Crown, Clock, MapPin, PackageCheck } from 'lucide-react';
-import { ErrorState, Img, Skeleton, Spinner, useNow } from '../components/ui';
+import { ErrorState, Img, Skeleton, useNow } from '../components/ui';
 import { DishRow } from '../components/food';
 import { api } from '../lib/api';
 import { kitchenImage } from '../lib/images';
@@ -16,13 +15,9 @@ export default function Group() {
   const [params] = useSearchParams();
   const nav = useNavigate();
   const toast = useToast();
-  const qc = useQueryClient();
   const cart = useCart();
   const now = useNow(15_000);
   const link = useQuery({ queryKey: ['share', code], queryFn: () => api.shareLink(code), refetchInterval: 20_000 });
-  const [bags, setBags] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [results, setResults] = useState<{ bagCode: string; ok: boolean; error?: string }[]>([]);
 
   if (link.error) return <div className="page narrow"><ErrorState error={link.error} retry={() => link.refetch()} /></div>;
   const g = link.data;
@@ -42,16 +37,6 @@ export default function Group() {
     if (cart.count && cart.cart.runId !== g.run.id) cart.clear();
     cart.setShareCode(g.code);
     if (!cart.count) toast.ok(`You're in! Add your items from ${g.kitchen}.`);
-  };
-  const collectAll = async () => {
-    const codes = bags.split(/[\s,]+/).map((s) => s.trim().toUpperCase()).filter(Boolean);
-    if (!codes.length) return;
-    setBusy(true);
-    try {
-      const r = await api.collectGroup(codes);
-      setResults(r.results.map((x) => ({ bagCode: x.bagCode, ok: x.ok, error: x.ok ? undefined : x.error })));
-      qc.invalidateQueries({ queryKey: ['orders'] });
-    } catch (e) { toast.error(e); } finally { setBusy(false); }
   };
 
   return (
@@ -83,7 +68,7 @@ export default function Group() {
           </div>
           <div className="progress"><span style={{ width: `${pct}%` }} /></div>
           <p className="small">{g.hostRidesFree ? <b className="ok">The host's fee is free!</b> : <>{need} more paid {need === 1 ? 'friend' : 'friends'} and the host's fee is free ({g.paidMembers}/{g.hostFreeAt})</>}</p>
-          <p className="muted small">Everyone pays for their own items. Nobody sees what others spent.</p>
+          <p className="muted small">Everyone pays for their own items. Nobody sees what others spent. Share the code only with friends: anyone with it can join this group.</p>
           <div className="row-gap">
             <button className="btn btn-outline grow" onClick={invite}>{canNativeShare() ? <Share2 size={18} /> : <Copy size={18} />} Invite friends</button>
             {open && !inGroup && <button className="btn grow" onClick={join}>Join and order</button>}
@@ -98,11 +83,9 @@ export default function Group() {
         )}
 
         <section className="card">
-          <h3><PackageCheck size={18} /> Collect the group's bags</h3>
-          <p className="muted small">Any member who paid can collect every bag in the group. Enter the bag codes, separated by commas.</p>
-          <div className="row-gap"><input className="input grow" value={bags} onChange={(e) => setBags(e.target.value.toUpperCase())} placeholder="e.g. RUB-2MS, KTP-9QX" aria-label="Bag codes" />
-            <button className="btn" onClick={collectAll} disabled={busy || !bags.trim()}>{busy ? <Spinner /> : 'Collect'}</button></div>
-          {results.map((x) => <p key={x.bagCode} className="small"><span className="mono">{x.bagCode}</span> · {x.ok ? <b className="ok">collected</b> : <span className="bad">{x.error}</span>}</p>)}
+          <h3><PackageCheck size={18} /> Collecting</h3>
+          <p className="muted small">The whole group's food arrives together at {g.pickupPoint} around {time(g.run.readyAt)}. Each person collects their own bag from their order page.</p>
+          <p className="muted small">Collecting for a friend? Ask them to open their order, tap <b>Friend collects</b> and send you the one-time code.</p>
         </section>
       </div>
     </div>

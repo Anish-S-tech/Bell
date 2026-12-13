@@ -4,7 +4,8 @@
  * Same queries as the HTTP reports.
  *
  * Run: npm run mcp:ledger   (stdio transport)
- * Connection: DATABASE_URL_READONLY (a read-only Postgres role) if set, else DATABASE_URL.
+ * Connection: DATABASE_URL_READONLY (a read-only Postgres role). Only a development machine
+ * (NODE_ENV=development) may fall back to DATABASE_URL.
  * Every session is also forced read-only, so no tool can change data.
  */
 import 'dotenv/config';
@@ -14,9 +15,11 @@ import { Pool } from 'pg';
 import { z } from 'zod';
 import { createDb } from '../db/client';
 import * as ledger from '../services/ledger-queries';
+import { isDevelopment } from '../common/env';
 
-const url = process.env.DATABASE_URL_READONLY ?? process.env.DATABASE_URL;
-if (!url) throw new Error('Set DATABASE_URL_READONLY (preferred) or DATABASE_URL');
+// SEC-05: outside development, insist on a read-only database role.
+const url = process.env.DATABASE_URL_READONLY ?? (isDevelopment() ? process.env.DATABASE_URL : undefined);
+if (!url) throw new Error('Set DATABASE_URL_READONLY to a read-only Postgres role (DATABASE_URL is accepted only with NODE_ENV=development)');
 // Read-only is set as a startup option, so it applies to this server's own connections only.
 const pool = new Pool({ connectionString: url, max: url.includes(':5433/') ? 1 : 3, options: '-c default_transaction_read_only=on' });
 const db = createDb(pool);

@@ -71,6 +71,11 @@ export const campuses = pgTable('campuses', {
   timezone: text('timezone').notNull().default('Asia/Kolkata'),
   /** Minutes in the L2 promise window; drops to 5 after 2 weeks at 95% on time. */
   l2WindowMinutes: integer('l2_window_minutes').notNull().default(10),
+  /**
+   * College code students enter to join this campus (posted on the notice board or the
+   * class WhatsApp group). Proves a user was given access by the college. Null: no code.
+   */
+  joinCode: text('join_code'),
   active: boolean('active').notNull().default(true),
   createdAt: createdAt(),
 });
@@ -139,6 +144,8 @@ export const users = pgTable('users', {
   type: userType('type').notNull().default('student'),
   campusId: uuid('campus_id').references(() => campuses.id),
   defaultHandoverPointId: uuid('default_handover_point_id').references(() => handoverPoints.id),
+  /** Verified resident of a women-only hostel, set by the college (never by the user). */
+  womenOnlyAccess: boolean('women_only_access').notNull().default(false),
   pushToken: text('push_token'),
   createdAt: createdAt(),
 });
@@ -267,6 +274,8 @@ export const runMenuItems = pgTable('run_menu_items', {
   menuItemId: uuid('menu_item_id').notNull().references(() => menuItems.id),
   featured: boolean('featured').notNull().default(false),
   available: boolean('available').notNull().default(true),
+  /** Kitchen ran out for this run: still shown on the menu, greyed out, and cannot be ordered. */
+  soldOut: boolean('sold_out').notNull().default(false),
 }, (t) => [primaryKey({ columns: [t.runId, t.menuItemId] })]);
 
 /** One delivery window at exactly one HandoverPoint. */

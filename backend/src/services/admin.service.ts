@@ -1,13 +1,14 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import {
   auditLogs, campusCalendar, handoverPoints, kitchens, laneSwitches, menuItems, messMenuDays, orders, payments, runMenuItems,
-  runSchedules, runs, scheduleMenuItems, creditEntries,
+  runSchedules, runs, scheduleMenuItems, creditEntries, users, campuses,
 } from '../db/schema';
 import { CLOCK, Clock, DB } from '../common/tokens';
-import { assertCampusAdmin, Principal } from '../common/auth';
-import { bad, conflict, notFound } from '../common/errors';
+import { assertCampusAdmin, isOps, Principal } from '../common/auth';
+import { bad, conflict, forbidden, notFound } from '../common/errors';
 import { recordScan } from '../common/ledger';
 import { NotifyService } from './notify.service';
 import { PaymentsService } from './payments.service';
@@ -26,6 +27,48 @@ export class AdminService {
 
   private async audit(tx: Tx, p: Principal, action: string, entityType: string, entityId: string, before: unknown, after: unknown) {
     await tx.insert(auditLogs).values({ actorUserId: p.id, action, entityType, entityId, before: before as any, after: after as any, occurredAt: this.clock.now() });
+  }
+
+  /**
+   * SEC-04: the college verifies who lives in a women-only hostel, and only ops moves a user
+   * to another college. Users are found by phone, the number the warden has on the roster.
+   */
+  async updateMember(p: Principal, campusId: string, input: { phone: string; womenOnlyAccess?: boolean; moveHere?: boolean }) {
+    assertCampusAdmin(p, campusId);
+    if (input.moveHere && !isOps(p)) throw forbidden('Only Bell ops can move a user to another college');
+    return this.db.transaction(async (tx) => {
+      const [before] = await tx.select().from(users).where(eq(users.phone, input.phone));
+      if (!before) throw notFound('User');
+      if (before.campusId !== campusId && !input.moveHere) throw notFound('User');
+      const [after] = await tx.update(users).set({
+        ...(input.womenOnlyAccess !== undefined ? { womenOnlyAccess: input.womenOnlyAccess } : {}),
+        ...(input.moveHere && before.campusId !== campusId ? { campusId, defaultHandoverPointId: null } : {}),
+      }).where(eq(users.id, before.id)).returning();
+      await this.audit(tx, p, 'update', 'user_access', before.id,
+        { campusId: before.campusId, womenOnlyAccess: before.womenOnlyAccess }, { campusId: after.campusId, womenOnlyAccess: after.womenOnlyAccess });
+      return { userId: after.id, name: after.name, campusId: after.campusId, womenOnlyAccess: after.womenOnlyAccess };
+    });
+  }
+
+  /** The college code students enter to join. Campus staff share it on the notice board. */
+  async joinCode(p: Principal, campusId: string) {
+    assertCampusAdmin(p, campusId);
+    const c = await this.db.query.campuses.findFirst({ where: eq(campuses.id, campusId) });
+    if (!c) throw notFound('College');
+    return { campusId, joinCode: c.joinCode };
+  }
+
+  /** New college code (e.g. after it leaked). Students who already joined stay joined. */
+  async rotateJoinCode(p: Principal, campusId: string) {
+    assertCampusAdmin(p, campusId, ['campus_admin']);
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const code = Array.from(randomBytes(8), (b) => alphabet[b % alphabet.length]).join('');
+    return this.db.transaction(async (tx) => {
+      const [before] = await tx.select({ joinCode: campuses.joinCode }).from(campuses).where(eq(campuses.id, campusId));
+      await tx.update(campuses).set({ joinCode: code }).where(eq(campuses.id, campusId));
+      await this.audit(tx, p, 'rotate', 'join_code', campusId, { set: !!before?.joinCode }, { set: true });
+      return { campusId, joinCode: code };
+    });
   }
 
   /** SYS-060 kill switch. Takes effect from the next run: runs already open finish normally. */

@@ -39,6 +39,10 @@ export default function Run() {
   const kitchenName = (kid: string | null) => r?.menu.find((m) => m.kitchenId === kid)?.kitchenName;
   useEffect(() => { if (sameRun && pointId && cart.cart.pointId !== pointId) cart.setPoint(pointId); }, [sameRun, pointId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // For the "closed" state: the next run of this kind that is or will be taking orders.
+  const later = useQuery({ queryKey: ['runs', me?.campus?.id, r?.lane], queryFn: () => api.runs(me!.campus!.id, { lane: r!.lane }), enabled: !!me?.campus && !!r && !r.canOrder });
+  const nextRun = later.data?.find((x) => x.id !== id && (x.canOrder || x.status === 'scheduled') && (!r || +new Date(x.readyAt) > +new Date(r.readyAt) || x.canOrder));
+
   const activity = useQuery({ queryKey: ['activity', id, pointId], queryFn: () => api.activity(id, pointId!), enabled: !!pointId && !!r });
 
   const kitchens = useMemo(() => {
@@ -101,11 +105,22 @@ export default function Run() {
           )}
         </div>
 
+        <ol className="run-steps" aria-label="How this run works">
+          <li className={r.canOrder ? 'on' : 'done'}><b>Order by {time(r.orderBy)}</b><small>Cancel free until then</small></li>
+          <li className={!r.canOrder && ['locked', 'dispatched'].includes(r.status) ? 'on' : ['at_handover', 'closed'].includes(r.status) ? 'done' : ''}><b>Kitchen cooks</b><small>One batch for your desk</small></li>
+          <li className={r.status === 'at_handover' ? 'on' : r.status === 'closed' ? 'done' : ''}><b>At your desk {time(r.readyAt)}</b><small>We alert you when it lands</small></li>
+          <li><b>Collect by {time(r.windowEndAt)}</b><small>Later bags go to Last-Bite</small></li>
+        </ol>
+
         {closed && (
           <div className="notice">
-            {r.status === 'scheduled' ? <>This run opens for orders soon. You can look at the menu now.</>
+            {r.status === 'scheduled' ? <>Orders open at <b>{time(r.opensAt)}</b>{dayLabel(r.opensAt) !== 'Today' ? ` ${dayLabel(r.opensAt).toLowerCase()}` : ''}. You can look at the menu now.</>
               : r.placesLeft <= 0 && r.status === 'open' ? <>This run is full. <button className="link" onClick={waitlist}>Join the waitlist</button></>
-              : <>Orders for this run have closed.</>}
+              : r.status === 'cancelled' ? <>This run was cancelled. Anyone who paid is refunded in full.</>
+              : <>Orders closed at {time(r.orderBy)}. The kitchen is cooking this batch now.</>}
+            {r.status !== 'scheduled' && (nextRun
+              ? <> Next: <button className="link" onClick={() => nav(`/run/${nextRun.id}`)}>{nextRun.name}</button>{nextRun.canOrder ? `, order by ${time(nextRun.orderBy)}` : `, orders open ${dayLabel(nextRun.opensAt).toLowerCase()} ${time(nextRun.opensAt)}`}.</>
+              : later.data ? <> No more {LANE_LABEL[r.lane].toLowerCase()} runs today. Check back tomorrow.</> : null)}
           </div>
         )}
 
@@ -144,10 +159,10 @@ export default function Run() {
       <Sheet open={pickOpen} onClose={() => setPickOpen(false)} title="Collect at">
         <div className="choice-list">
           {points.map((p) => (
-            <button key={p.id} className={`choice ${p.id === pointId ? 'on' : ''}`} disabled={!!(cartKitchen && p.kitchenId && p.kitchenId !== cartKitchen)}
+            <button key={p.id} className={`choice ${p.id === pointId ? 'on' : ''}`} disabled={!!(cartKitchen && p.kitchenId && p.kitchenId !== cartKitchen) || (p.womenOnly && !me?.womenOnlyAccess)}
               onClick={() => { setChosen(p.id); if (sameRun) cart.setPoint(p.id); setPickOpen(false); }}>
               <span className="choice-icon"><MapPin size={18} /></span>
-              <span className="grow"><b>{p.name}</b><small>{[p.kitchenId && `Only ${kitchenName(p.kitchenId) ?? 'its own kitchen'}'s food`, p.womenOnly && 'Women only', p.hasFreezer && 'Has freezer'].filter(Boolean).join(' · ') || ' '}</small></span>
+              <span className="grow"><b>{p.name}</b><small>{[p.kitchenId && `Only ${kitchenName(p.kitchenId) ?? 'its own kitchen'}'s food`, p.womenOnly && (me?.womenOnlyAccess ? 'Women only' : 'Verified residents only'), p.hasFreezer && 'Has freezer'].filter(Boolean).join(' · ') || ' '}</small></span>
               {p.id === pointId && <Check size={18} className="brand" />}
             </button>
           ))}

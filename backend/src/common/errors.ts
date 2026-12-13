@@ -4,4 +4,4 @@ import { BadRequestException, ConflictException, ForbiddenException, NotFoundExc
 export const bad = (code: string, message: string, extra?: object) => new BadRequestException({ code, message, ...extra });
 export const conflict = (code: string, message: string, extra?: object) => new ConflictException({ code, message, ...extra });
 export const notFound = (what: string) => new NotFoundException({ code: 'not_found', message: `${what} not found` });
-export const forbidden = (message = 'Not allowed') => new ForbiddenException({ code: 'forbidden', message });
+export const forbidden = (message = 'Not allowed', code = 'forbidden') => new ForbiddenException({ code, message });

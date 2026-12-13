@@ -3,7 +3,7 @@ import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { campuses, creditEntries, handoverPoints, notifications, orders, users } from '../db/schema';
 import { CLOCK, Clock, DB } from '../common/tokens';
-import { bad, notFound } from '../common/errors';
+import { bad, forbidden, notFound } from '../common/errors';
 import { istAt, istDate } from '../domain/time';
 
 @Injectable()
@@ -20,17 +20,43 @@ export class AccountService {
       campus: campus ? { id: campus.id, name: campus.name } : null,
       pickupPoint: point ? { id: point.id, name: point.name, lane: point.lane } : null,
       creditBalancePaise: await this.balance(userId),
+      womenOnlyAccess: u.womenOnlyAccess,
+      canChangeCampus: !u.campusId || !(await this.hasOrders(userId)),
     };
   }
 
-  /** Set name, college and default pickup point. The pickup point must be on that college. */
-  async update(userId: string, input: { name?: string; type?: 'student' | 'staff' | 'visitor'; campusId?: string; defaultHandoverPointId?: string; pushToken?: string }) {
+  private async hasOrders(userId: string): Promise<boolean> {
+    const [o] = await this.db.select({ id: orders.id }).from(orders).where(eq(orders.userId, userId)).limit(1);
+    return !!o;
+  }
+
+  /**
+   * Set name, college and default pickup point. The pickup point must be on that college.
+   * A user picks their college freely until their first order; after that only the college
+   * can move them (SEC-04). Women-only desks need a resident verified by the college.
+   */
+  async update(userId: string, input: { name?: string; type?: 'student' | 'staff' | 'visitor'; campusId?: string; joinCode?: string; defaultHandoverPointId?: string; pushToken?: string }) {
     const u = await this.db.query.users.findFirst({ where: eq(users.id, userId) });
     if (!u) throw notFound('User');
+    if (input.campusId && u.campusId && input.campusId !== u.campusId && (await this.hasOrders(userId))) {
+      throw forbidden('Your college is set. Ask your college to move your account.', 'campus_locked');
+    }
+    if (input.campusId && input.campusId !== u.campusId) {
+      // Joining a college needs the code the college gives its students.
+      const c = await this.db.query.campuses.findFirst({ where: eq(campuses.id, input.campusId) });
+      if (!c || !c.active) throw notFound('College');
+      const norm = (x: string) => x.replace(/[\s-]/g, '').toUpperCase();
+      if (c.joinCode && (!input.joinCode || norm(input.joinCode) !== norm(c.joinCode))) {
+        throw forbidden(input.joinCode ? 'That college code is not right. Check the notice board or your class group.' : `Enter the college code for ${c.name}.`, 'bad_join_code');
+      }
+    }
     const campusId = input.campusId ?? u.campusId;
     if (input.defaultHandoverPointId) {
       const p = await this.db.query.handoverPoints.findFirst({ where: eq(handoverPoints.id, input.defaultHandoverPointId) });
       if (!p || p.campusId !== campusId) throw bad('bad_pickup_point', 'That pickup point is not on your college');
+      if (p.womenOnly && !u.womenOnlyAccess) {
+        throw forbidden(`${p.name} is for verified residents. Ask your warden to add your number.`, 'women_only');
+      }
     }
     if (input.campusId && input.campusId !== u.campusId && !input.defaultHandoverPointId) {
       // Changing college clears the old pickup point.
