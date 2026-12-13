@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { Auth, Me, Principal } from '../common/auth';
 import { parse, zDate, zUuid } from '../common/validate';
@@ -14,6 +14,15 @@ export class KitchenController {
 
   /** Today's run sheets (IF-03). */
   @Get('run-sheets') sheets(@Me() p: Principal, @Query() q: unknown) { return this.f.kitchenSheets(p, dateQ(q)); }
+
+  /** Today's run menus for my dishes, with sold-out switches. */
+  @Get('menus') menus(@Me() p: Principal, @Query() q: unknown) { return this.f.kitchenMenus(p, dateQ(q)); }
+
+  /** "Sold out" for one dish on one run: it stays on the menu, greyed out, and cannot be ordered. */
+  @Patch('runs/:runId/items/:itemId')
+  soldOut(@Me() p: Principal, @Param('runId') runId: string, @Param('itemId') itemId: string, @Body() body: unknown) {
+    return this.f.setSoldOut(p, parse(zUuid, runId), parse(zUuid, itemId), parse(z.object({ soldOut: z.boolean() }), body).soldOut);
+  }
 
   /** Pack and seal: hot crates and cold boxes for this drop point. */
   @Post('batches/:id/pack')

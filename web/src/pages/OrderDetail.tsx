@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, MapPin, Footprints, Bike, Share2, Copy, ScanLine, PartyPopper, Receipt } from 'lucide-react';
+import { Check, MapPin, Footprints, Bike, Share2, Copy, ScanLine, PartyPopper, Receipt, Users, BellRing, XCircle } from 'lucide-react';
 import { ErrorState, Img, PageHeader, QR, Sheet, Skeleton, StatusPill, TempTag, useNow } from '../components/ui';
 import { ScanSheet } from '../components/payment';
 import { api } from '../lib/api';
@@ -18,13 +18,13 @@ function headline(o: OrderView, now: number): { title: string; sub: string; tone
   switch (o.status) {
     case 'pending_payment': return { title: 'Waiting for payment', sub: 'We will confirm your order as soon as the payment arrives.', tone: 'muted' };
     case 'open': return { title: 'Order confirmed', sub: `Kitchen starts at ${time(o.run.orderBy)} (in ${countdown(o.run.orderBy, now)}). Ready at ${at} from ${time(o.run.readyAt)}.`, tone: 'brand' };
-    case 'locked': return { title: 'Being prepared', sub: `Your food will be at ${at} from ${time(o.run.readyAt)}.`, tone: 'brand' };
-    case 'packed': return { title: 'Packed and sealed', sub: `The rider picks it up next. Ready at ${at} from ${time(o.run.readyAt)}.`, tone: 'brand' };
-    case 'in_transit': return { title: 'On the way', sub: `Arriving at ${at} before ${time(o.run.readyAt)}.`, tone: 'brand' };
+    case 'locked': return { title: 'Being prepared', sub: `The kitchen is cooking your batch. Ready to collect at ${at} from ${time(o.arrival.at)}.`, tone: 'brand' };
+    case 'packed': return { title: 'Packed and sealed', sub: `The rider picks it up next. Ready to collect at ${at} from ${time(o.arrival.at)}.`, tone: 'brand' };
+    case 'in_transit': return { title: 'On the way', sub: `The rider left ${o.kitchen.name}${o.arrival.riderLeftAt ? ` at ${time(o.arrival.riderLeftAt)}` : ''}. Ready to collect at ${at} from about ${time(o.arrival.at)}.`, tone: 'brand' };
     case 'at_handover': return { title: 'Ready to collect', sub: `Your bag is at ${at}. Collect by ${time(o.run.windowEndAt)}.`, tone: 'ok' };
     case 'collected': return { title: 'Enjoy your meal!', sub: `Collected ${dateTime(o.collectedAt)}${o.collectedBySomeoneElse ? ' by a friend' : ''}.`, tone: 'ok' };
     case 'last_bite': return { title: 'Moved to Last-Bite', sub: 'The bag was not collected in time and went on sale.', tone: 'warn' };
-    case 'refunded': return { title: 'Refunded', sub: 'This order was refunded.', tone: 'bad' };
+    case 'refunded': return { title: 'Cancelled and refunded', sub: 'The money goes back to your payment method, usually within 5–7 days. Any Bell credit used is back in your balance.', tone: 'bad' };
     case 'expired': return { title: 'Order expired', sub: 'Payment did not arrive before the cut-off. You were not charged.', tone: 'bad' };
   }
 }
@@ -38,10 +38,34 @@ export default function OrderDetail() {
   const [celebrate, setCelebrate] = useState(params.get('placed') === '1');
   const [scan, setScan] = useState(false);
   const [delegate, setDelegate] = useState<DelegateCode | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [alerts, setAlerts] = useState(() => typeof Notification !== 'undefined' ? Notification.permission : 'unsupported');
   const order = useQuery({
     queryKey: ['order', id], queryFn: () => api.order(id),
-    refetchInterval: (q) => (q.state.data?.status === 'pending_payment' ? 2000 : 20_000),
+    // Faster while the bag is moving, so "On the way" and "Ready" show up within seconds.
+    refetchInterval: (q) => {
+      const s = q.state.data?.status;
+      return s === 'pending_payment' ? 2000 : s === 'packed' || s === 'in_transit' ? 10_000 : s === 'collected' || s === 'refunded' || s === 'expired' ? false : 20_000;
+    },
   });
+
+  // In-app arrival alerts: a toast, and a device notification if the student allowed it.
+  const lastStatus = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const o = order.data;
+    if (!o) return;
+    const prev = lastStatus.current;
+    lastStatus.current = o.status;
+    if (!prev || prev === o.status) return;
+    const msg = o.status === 'in_transit' ? `On the way: ready at ${o.pickupPoint.name} from about ${time(o.arrival.at)}.`
+      : o.status === 'at_handover' ? `Ready: bag ${o.bagCode} is at ${o.pickupPoint.name}. Collect by ${time(o.run.windowEndAt)}.` : null;
+    if (!msg) return;
+    toast.ok(msg);
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && document.visibilityState !== 'visible') {
+      try { new Notification('Bell', { body: msg, tag: `bell-${o.id}` }); } catch { /* some browsers allow notifications only from a service worker */ }
+    }
+  }, [order.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!celebrate) return;
@@ -63,6 +87,20 @@ export default function OrderDetail() {
   const collect = async (code: string) => {
     try { await api.collect(code); setScan(false); toast.ok('Collected. Enjoy your meal!'); refresh(); } catch (e) { toast.error(e); }
   };
+  const cancel = async () => {
+    setCancelling(true);
+    try {
+      const x = await api.cancelOrder(o.id);
+      toast.ok(x.refundPaise ? `Cancelled. ${rupees(x.refundPaise)} is on its way back to you.` : 'Cancelled.');
+      setConfirmCancel(false); refresh();
+    } catch (e) { toast.error(e); } finally { setCancelling(false); }
+  };
+  const askAlerts = async () => {
+    if (typeof Notification === 'undefined') return;
+    const p = await Notification.requestPermission();
+    setAlerts(p);
+    if (p === 'granted') toast.ok("We'll alert you when your bag is on the way and when it's ready.");
+  };
   const makeDelegate = async () => { try { setDelegate(await api.delegate(o.id)); } catch (e) { toast.error(e); } };
   const leaving = async (mode: 'walk' | 'bike') => {
     try { const x = await api.leavingNow(o.id, mode); toast.ok(`Got it. The kitchen will have it ready when you arrive around ${time(x.expectedArrivalAt)}.`); refresh(); } catch (e) { toast.error(e); }
@@ -81,16 +119,35 @@ export default function OrderDetail() {
         <p>{h.sub}</p>
         {step >= 0 && (
           <ol className="timeline">
-            {['Confirmed', 'Preparing', 'Packed', 'On the way', 'At pickup', 'Collected'].map((label, i) => (
+            {['Confirmed', 'Preparing', 'Packed', 'On the way', 'Ready to collect', 'Collected'].map((label, i) => (
               <li key={label} className={i < step ? 'done' : i === step ? 'now' : ''}>
                 <span className="tl-dot">{i <= step ? <Check size={12} strokeWidth={3} /> : null}</span>
                 <span className="tl-label">{label}</span>
-                <span className="tl-time">{i === 0 ? time(r.paidAt) : i === 1 ? time(o.run.orderBy) : i === 4 ? time(o.run.readyAt) : i === 5 && o.collectedAt ? time(o.collectedAt) : ''}</span>
+                <span className="tl-time">{i === 0 ? time(r.paidAt) : i === 1 ? time(o.run.orderBy) : i === 3 && o.arrival.riderLeftAt ? time(o.arrival.riderLeftAt) : i === 4 ? `${o.arrival.basis === 'rider' ? '~' : ''}${time(o.arrival.at)}` : i === 5 && o.collectedAt ? time(o.collectedAt) : ''}</span>
               </li>
             ))}
           </ol>
         )}
+        {active && o.status !== 'at_handover' && alerts === 'default' && (
+          <button className="link alert-ask" onClick={askAlerts}><BellRing size={15} /> Alert me on this device when it's on the way and ready</button>
+        )}
+        {active && alerts === 'denied' && <p className="muted small">Alerts are blocked in this browser. Keep this page open, or check back at {time(o.arrival.at)}.</p>}
       </section>
+
+      {!['pending_payment', 'expired', 'refunded'].includes(o.status) && o.lane !== 'L3' && (
+        <section className="card batch-card">
+          <h3><Users size={18} /> Your batch</h3>
+          <p><b>{o.run.name}</b> to <b>{o.pickupPoint.name}</b>: {o.batch.ordersInBatch} {o.batch.ordersInBatch === 1 ? 'order' : 'orders'} in this batch, cooked and delivered together.</p>
+          <p className="muted small">Order by {time(o.run.orderBy)} · at the desk {time(o.run.readyAt)} · collect by {time(o.run.windowEndAt)}{o.canCancel ? ` · ${o.batch.placesLeftOnRun} places left on this run` : ''}</p>
+        </section>
+      )}
+
+      {o.canCancel && (
+        <section className="card cancel-card">
+          <p><b>Changed your mind?</b> Cancel free until {time(o.run.orderBy)} ({countdown(o.run.orderBy, now)} left). After that the kitchen starts cooking.</p>
+          <button className="btn btn-outline" onClick={() => setConfirmCancel(true)}><XCircle size={18} /> Cancel order</button>
+        </section>
+      )}
 
       {(active || o.status === 'collected') && (
         <section className="card bag-pass">
@@ -143,12 +200,20 @@ export default function OrderDetail() {
         {r.creditsEarned.map((x, i) => <div key={i} className="savings">You earned {rupees(x.amountPaise)} Bell credit · {x.reason.replace(/_/g, ' ')}</div>)}
       </section>
 
+      <Sheet open={confirmCancel} onClose={() => setConfirmCancel(false)} title="Cancel this order?"
+        footer={<div className="row-gap">
+          <button className="btn btn-outline grow" onClick={() => setConfirmCancel(false)}>Keep order</button>
+          <button className="btn grow" onClick={cancel} disabled={cancelling}>{cancelling ? 'Cancelling…' : 'Yes, cancel'}</button>
+        </div>}>
+        <p className="muted">{r.totalPaise ? `${rupees(r.totalPaise)} goes back to your payment method` : 'Nothing was charged'}{r.creditUsedPaise ? ` and ${rupees(r.creditUsedPaise)} Bell credit returns to your balance` : ''}. This cannot be undone, but you can order again while the run is open.</p>
+      </Sheet>
+
       <ScanSheet open={scan} title="Collect your bag" expected={o.bagCode} onCode={collect} onClose={() => setScan(false)} />
 
       <Sheet open={!!delegate} onClose={() => setDelegate(null)} title="Let a friend collect"
         footer={<button className="btn btn-block btn-lg" onClick={share}>{canNativeShare() ? <><Share2 size={18} /> Share with friend</> : <><Copy size={18} /> Copy message</>}</button>}>
         {delegate && <>
-          <p className="muted">Send your friend the bag code and this one-time code. It works once, until {time(delegate.validUntil)}, with {delegate.maxAttempts} tries.</p>
+          <p className="muted">Only you can collect this bag, unless you share this one-time code. Send your friend the bag code and the code. It works once, until {time(delegate.validUntil)}, with {delegate.maxAttempts} tries.</p>
           <div className="delegate"><div><small>Bag</small><b className="mono">{delegate.bagCode}</b></div><div><small>Code</small><b className="mono">{delegate.delegateCode}</b></div></div>
         </>}
       </Sheet>

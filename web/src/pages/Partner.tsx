@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChefHat, Bike, Building2, Landmark, Cpu, Thermometer, Plus, Trash2, ArrowRight, Search, Power, RefreshCw, TriangleAlert } from 'lucide-react';
+import { ChefHat, Bike, Building2, Landmark, Cpu, Thermometer, Plus, Trash2, ArrowRight, Search, Power, RefreshCw, TriangleAlert, KeyRound, ShieldCheck, Ban } from 'lucide-react';
 import { CardSkeletons, Empty, ErrorState, Img, PageHeader, Sheet, Spinner, StatusPill, TempTag, useNow } from '../components/ui';
 import { api } from '../lib/api';
 import { dishImage, img, kitchenImage } from '../lib/images';
@@ -49,10 +49,85 @@ export default function Partner() {
 // ---------------- Kitchen ----------------
 function KitchenTab({ date }: { date: string }) {
   const q = useQuery({ queryKey: ['sheets', date], queryFn: () => api.runSheets(date), refetchInterval: 30_000 });
-  if (q.error) return <ErrorState error={q.error} retry={() => q.refetch()} />;
-  if (q.isLoading) return <CardSkeletons n={2} />;
-  if (!q.data?.length) return <Empty image={img('thali')} title="No run sheets for this date" text="Sheets arrive here when a run locks." />;
-  return <div className="grid-partner">{q.data.map((s) => <SheetCard key={s.batchKitchenId} s={s} />)}</div>;
+  return (<>
+    <SoldOutCard date={date} />
+    {q.error ? <ErrorState error={q.error} retry={() => q.refetch()} />
+      : q.isLoading ? <CardSkeletons n={2} />
+      : !q.data?.length ? <Empty image={img('thali')} title="No run sheets for this date" text="Sheets arrive here when a run locks." />
+      : <div className="grid-partner">{q.data.map((s) => <SheetCard key={s.batchKitchenId} s={s} />)}</div>}
+  </>);
+}
+
+/** Ran out of something? Switch it off for that run; students see it greyed out as "Sold out". */
+function SoldOutCard({ date }: { date: string }) {
+  const toast = useToast();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['kitchenMenus', date], queryFn: () => api.kitchenMenus(date), refetchInterval: 60_000 });
+  const runs = useMemo(() => {
+    const m = new Map<string, { run: string; lockAt: string; items: NonNullable<typeof q.data> }>();
+    q.data?.forEach((r) => { if (!m.has(r.runId)) m.set(r.runId, { run: r.run, lockAt: r.lockAt, items: [] }); m.get(r.runId)!.items.push(r); });
+    return [...m.entries()];
+  }, [q.data]);
+  const toggle = async (runId: string, itemId: string, name: string, soldOut: boolean) => {
+    try { await api.setSoldOut(runId, itemId, soldOut); toast.ok(soldOut ? `${name} marked sold out` : `${name} is back on the menu`); qc.invalidateQueries({ queryKey: ['kitchenMenus'] }); }
+    catch (e) { toast.error(e); }
+  };
+  if (!runs.length) return null;
+  return (
+    <section className="card">
+      <h3><Ban size={18} /> Sold out?</h3>
+      <p className="muted small">Switch a dish off for one run when you run out. Paid orders stay; new orders stop at once.</p>
+      {runs.map(([runId, r]) => (
+        <div key={runId} className="soldout-run">
+          <b>{r.run}</b> <small className="muted">orders close {time(r.lockAt)}</small>
+          {r.items.map((i) => (
+            <label key={i.menuItemId} className="row-between toggle-row">
+              <span>{i.item} <small className="muted">{i.kitchen}</small></span>
+              <span className="row-gap"><small className={i.soldOut ? 'bad' : 'muted'}>{i.soldOut ? 'Sold out' : 'Available'}</small>
+                <input type="checkbox" className="switch" aria-label={`${i.item} available on ${r.run}`} checked={!i.soldOut} onChange={(e) => toggle(runId, i.menuItemId, i.item, !e.target.checked)} /></span>
+            </label>
+          ))}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** College code to share with students, and women's-hostel residents verified by the warden. */
+function AccessCard({ campusId }: { campusId: string }) {
+  const toast = useToast();
+  const { roles } = useAuth();
+  const code = useQuery({ queryKey: ['joinCode', campusId], queryFn: () => api.joinCode(campusId) });
+  const [phone, setPhone] = useState('');
+  const [busy, setBusy] = useState(false);
+  const canRotate = roles.includes('campus_admin' as never) || roles.includes('ops_admin' as never);
+  const rotate = async () => {
+    if (!confirm('Make a new college code? The old code stops working for new sign-ups; students who already joined are not affected.')) return;
+    try { await api.rotateJoinCode(campusId); code.refetch(); toast.ok('New college code ready. Share it on the notice board.'); } catch (e) { toast.error(e); }
+  };
+  const resident = async (womenOnlyAccess: boolean) => {
+    setBusy(true);
+    try {
+      const r = await api.updateMember(campusId, { phone, womenOnlyAccess });
+      toast.ok(womenOnlyAccess ? `${r.name} can now use the women's hostel desk` : `${r.name}'s access removed`);
+      setPhone('');
+    } catch (e) { toast.error(e); } finally { setBusy(false); }
+  };
+  return (
+    <section className="card">
+      <h3><KeyRound size={18} /> Who can use Bell</h3>
+      <p className="muted small">New users need this college code to join. Post it on hostel notice boards and class groups.</p>
+      <p className="row-between"><b className="mono bag-code">{code.data?.joinCode ?? (code.isLoading ? '…' : 'No code set')}</b>
+        {canRotate && <button className="btn btn-outline btn-sm" onClick={rotate}><RefreshCw size={15} /> New code</button>}</p>
+      <h3 style={{ marginTop: 16 }}><ShieldCheck size={18} /> Women's hostel residents</h3>
+      <p className="muted small">The warden adds a resident's phone number; only residents can choose the women's hostel desk or the women's run. The student must have signed in to Bell once.</p>
+      <div className="row-gap">
+        <input className="input grow" inputMode="numeric" maxLength={10} value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))} placeholder="10-digit phone" aria-label="Resident's phone number" />
+        <button className="btn" disabled={busy || phone.length !== 10} onClick={() => resident(true)}>Add</button>
+        <button className="btn btn-outline" disabled={busy || phone.length !== 10} onClick={() => resident(false)}>Remove</button>
+      </div>
+    </section>
+  );
 }
 function SheetCard({ s }: { s: RunSheet }) {
   const toast = useToast();
@@ -252,6 +327,7 @@ function CollegeTab() {
     </section>
 
     <div className="grid-partner">
+      {campusId && <AccessCard campusId={campusId} />}
       <section className="card">
         <h3><Power size={18} /> Services</h3>
         <p className="muted small">Pausing takes effect from the next run.</p>

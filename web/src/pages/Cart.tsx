@@ -134,7 +134,7 @@ export default function Cart() {
         </section>
       )}
 
-      <p className="fine">Orders can't be cancelled after the run locks at {q ? time(q.run.orderBy) : 'its cut-off'}. Bags not collected within 30 minutes of the ready time go to Last-Bite.</p>
+      <p className="fine">You can cancel for a full refund until {q ? time(q.run.orderBy) : 'the cut-off'}; after that the kitchen is cooking. Only you can collect your bag (or a friend you give your delegate code). Bags not collected within 30 minutes of the ready time go to Last-Bite.</p>
 
       <div className="sticky-cta pay-bar">
         <div><b>{q ? rupees(q.totalPaise) : '—'}</b><small>Total</small></div>

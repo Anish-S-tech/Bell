@@ -114,6 +114,8 @@ export default function Login() {
               <div className="demo-list">
                 {DEMO.map(([p, l]) => <button type="button" key={p} disabled={busy} onClick={() => quick(p)}><b>{l}</b><span>{p}</span></button>)}
               </div>
+              <p className="demo-title">Demo college codes <span>(new sign-ups need one)</span></p>
+              <p className="small muted">Kaveri Institute: <b className="mono">KAVERI26</b> · Thenmozhi College: <b className="mono">THENMOZHI26</b></p>
             </div>
           </form>
         ) : (

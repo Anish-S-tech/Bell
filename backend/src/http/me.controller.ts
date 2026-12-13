@@ -31,7 +31,7 @@ export class MeController {
   update(@Me() p: Principal, @Body() body: unknown) {
     const b = parse(z.object({
       name: z.string().min(1).max(60).optional(), type: z.enum(['student', 'staff', 'visitor']).optional(),
-      campusId: zUuid.optional(), defaultHandoverPointId: zUuid.optional(), pushToken: z.string().max(500).optional(),
+      campusId: zUuid.optional(), joinCode: z.string().max(40).optional(), defaultHandoverPointId: zUuid.optional(), pushToken: z.string().max(500).optional(),
     }), body);
     return this.account.update(p.id, b);
   }
@@ -45,6 +45,9 @@ export class MeController {
   @Post('orders') create(@Me() p: Principal, @Body() body: unknown) { return this.ordersSvc.create(p.id, parse(orderBody, body)); }
   @Get('me/orders') list(@Me() p: Principal) { return this.ordersSvc.listMine(p.id); }
   @Get('me/orders/:id') get(@Me() p: Principal, @Param('id') id: string) { return this.ordersSvc.orderView(parse(zUuid, id), p.id); }
+
+  /** Cancel before the run's cut-off: full refund, credits returned. */
+  @Post('me/orders/:id/cancel') cancel(@Me() p: Principal, @Param('id') id: string) { return this.ordersSvc.cancel(p.id, parse(zUuid, id)); }
 
   /** One-time code for a friend to collect your bag. */
   @Post('me/orders/:id/delegate') delegate(@Me() p: Principal, @Param('id') id: string) { return this.ordersSvc.issueDelegateCode(p.id, parse(zUuid, id)); }
@@ -73,11 +76,11 @@ export class MeController {
     return this.fulfilment.collect(p.id, b.bagCode, b.delegateCode);
   }
 
-  /** One friend scans every bag in the group. */
+  /** Collect several bags in one go: your own, and friends' bags with each friend's delegate code. */
   @Post('collect/group')
   collectGroup(@Me() p: Principal, @Body() body: unknown) {
-    const b = parse(z.object({ bagCodes: z.array(z.string().min(5).max(9)).min(1).max(30) }), body);
-    return this.fulfilment.collectMany(p.id, b.bagCodes);
+    const b = parse(z.object({ bags: z.array(z.object({ bagCode: z.string().min(5).max(9), delegateCode: z.string().regex(/^\d{6}$/).optional() })).min(1).max(30) }), body);
+    return this.fulfilment.collectMany(p.id, b.bags);
   }
 
   @Post('last-bite/:id/buy') buyLastBite(@Me() p: Principal, @Param('id') id: string) { return this.payments.buyLastBite(p.id, parse(zUuid, id)); }

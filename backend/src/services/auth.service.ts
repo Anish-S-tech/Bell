@@ -7,6 +7,7 @@ import { CLOCK, Clock, DB } from '../common/tokens';
 import { bad, conflict, forbidden } from '../common/errors';
 import { digits, hashSecret, secretMatches } from '../domain/codes';
 import { addMin } from '../domain/time';
+import { devOtp } from '../common/env';
 
 const OTP_TTL_MIN = 5;
 const OTP_MAX_ATTEMPTS = 5;
@@ -22,10 +23,11 @@ export class AuthService {
     const [recent] = await this.db.select({ n: sql<number>`count(*)::int` }).from(otpCodes)
       .where(and(eq(otpCodes.phone, phone), gte(otpCodes.createdAt, addMin(now, -10))));
     if (recent.n >= OTP_MAX_PER_10_MIN) throw conflict('otp_rate_limited', 'Too many codes requested. Try again in 10 minutes.');
-    const code = process.env.NODE_ENV === 'production' ? digits(6) : '123456';
+    const fixed = devOtp();
+    const code = fixed ?? digits(6);
     await this.db.insert(otpCodes).values({ phone, codeHash: hashSecret(code), expiresAt: addMin(now, OTP_TTL_MIN), createdAt: now });
     // Production: send by SMS here (e.g. MSG91 or Twilio). Development: the code is always 123456.
-    return { sent: true, expiresInSeconds: OTP_TTL_MIN * 60, ...(process.env.NODE_ENV === 'production' ? {} : { devCode: code }) };
+    return { sent: true, expiresInSeconds: OTP_TTL_MIN * 60, ...(fixed ? { devCode: fixed } : {}) };
   }
 
   async verifyOtp(phone: string, code: string, name?: string) {

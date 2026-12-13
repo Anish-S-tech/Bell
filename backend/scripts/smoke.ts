@@ -47,7 +47,7 @@ async function main() {
   const profile = await call('GET', `/campuses/${kit.id}`);
   check('campus profile lists lanes and pickup points', profile.lanes.length === 3 && profile.pickupPoints.length >= 5);
   const cauvery = profile.pickupPoints.find((p: any) => p.name === 'Cauvery Hostel desk');
-  const me = await call('PATCH', '/me', { token: a.token, body: { campusId: kit.id, defaultHandoverPointId: cauvery.id, type: 'staff' } });
+  const me = await call('PATCH', '/me', { token: a.token, body: { campusId: kit.id, joinCode: 'KAVERI26', defaultHandoverPointId: cauvery.id, type: 'staff' } });
   check('user saves college and pickup point (staff can order too)', me.pickupPoint?.name === 'Cauvery Hostel desk', me);
 
   console.log('\n2. Browse tonight');
@@ -89,7 +89,7 @@ async function main() {
   console.log('\n5. Bell Share group link');
   const link = await call('POST', '/share-links', { token: a.token, body: { runId: night.id, kitchenId: item('Kothu parotta').kitchenId, handoverPointId: cauvery.id } });
   const b = await login(`98765${unique}2`.slice(0, 10), 'Smoke Friend');
-  await call('PATCH', '/me', { token: b.token, body: { campusId: kit.id, defaultHandoverPointId: cauvery.id } });
+  await call('PATCH', '/me', { token: b.token, body: { campusId: kit.id, joinCode: 'KAVERI26', defaultHandoverPointId: cauvery.id } });
   const fb = await call('POST', '/orders', { token: b.token, body: { runId: night.id, shareLinkCode: link.code, items: [{ menuItemId: item('Kothu parotta').id, quantity: 1 }] } });
   await call('POST', `/payments/mock/${fb.payment.providerOrderId}/succeed`, { body: { payerVpa: 'friend@oksbi' } });
   const view = await call('GET', `/share-links/${link.code}`, { token: b.token });

@@ -68,18 +68,18 @@ The scheduler (`src/services/scheduler.service.ts`) runs every 30 s. Every step 
 | Login | `POST /auth/otp/request`, `POST /auth/otp/verify` |
 | Browse | `GET /campuses`, `/campuses/:id`, `/campuses/:id/runs`, `/campuses/:id/snap?lane=L2&time=22:00`, `/runs/:id`, `/runs/:id/activity`, `/pickup-points/:id/last-bite` |
 | Account | `GET/PATCH /me`, `GET /me/orders`, `/me/orders/:id`, `/me/credits`, `/me/savings`, `/me/notifications` |
-| Order | `POST /orders/quote`, `POST /orders`, `POST /me/orders/:id/delegate`, `POST /me/orders/:id/leaving-now`, `POST /runs/:id/waitlist` |
+| Order | `POST /orders/quote`, `POST /orders`, `POST /me/orders/:id/cancel` (until the cut-off), `POST /me/orders/:id/delegate`, `POST /me/orders/:id/leaving-now`, `POST /runs/:id/waitlist` |
 | Group | `POST /share-links`, `GET /share-links/:code` |
-| Collect | `POST /collect`, `POST /collect/group`, `POST /last-bite/:id/buy` |
+| Collect | `POST /collect` (owner, or a friend with the delegate code), `POST /collect/group` (`{ bags: [{ bagCode, delegateCode }] }`), `POST /last-bite/:id/buy` |
 | Payments | `POST /payments/webhooks/razorpay`; dev only: `POST /payments/mock/:id/succeed` and `/fail` |
-| Kitchen | `GET /kitchen/run-sheets`, `POST /kitchen/batches/:id/pack` |
+| Kitchen | `GET /kitchen/run-sheets`, `POST /kitchen/batches/:id/pack`, `GET /kitchen/menus`, `PATCH /kitchen/runs/:runId/items/:itemId` (sold out) |
 | Rider | `GET /rider/assignments`, `POST /rider/assignments/:id/pickup`, `/leave-desk` |
 | Desk | `GET /desk/batches`, `/desk/batches/:id/bags`, `POST /desk/batches/:id/arrival` |
-| College admin | lanes (kill switch), pickup points, kitchens and whitelist, menu items, mess menu, calendar, schedules, run menu, cancel run |
+| College admin | college code (`GET /admin/campuses/:id/join-code`, `POST …/join-code/rotate`), lanes (kill switch), pickup points, kitchens and whitelist, menu items, mess menu, calendar, schedules, run menu, cancel run, members (`PATCH /admin/campuses/:id/members`: verify a women's-hostel resident; ops can move a user to this college) |
 | Reports | monthly page, waste, kitchen on-time, density, attendant payouts, bag trace, run summary |
 | Ops | `POST /ops/tick` |
 
-Errors are `{ code, message }` with a stable `code` (for example `run_full`, `one_kitchen`, `small_basket`, `after_curfew`, `no_freezer`, `not_ready`).
+Errors are `{ code, message }` with a stable `code` (for example `run_full`, `one_kitchen`, `small_basket`, `after_curfew`, `no_freezer`, `not_ready`, `sold_out`, `kitchen_closed`, `past_cutoff`, `bad_join_code`, `not_your_bag`).
 
 ## Ledger MCP server
 
@@ -133,7 +133,8 @@ Kept from v4: Run → DeliveryBatch (one handover point) → Slot (`orders`) →
 - **Razorpay**: implemented, but not tried against a live account (no keys here). The mock gateway is the default.
 - **Weather** in the forecast is fixed at 1.0. Machine learning comes after 8 weeks of data, as planned.
 - **Riders** are assigned at lock time (round robin). The architecture books them the day before.
-- **Automated tests**: there is an end-to-end smoke script, not a unit-test suite.
+- **Automated tests**: `npm run test:unit` (domain rules, security config), `npm run test:api` (API, access matrix, campus isolation; needs a running seeded API), `npm run test:flow` (one full order-to-collection flow on a simulated clock) plus the smoke script. Checkout now locks the run and user rows, but race-condition tests need a real Postgres, not PGlite.
+- **Student verification**: a college code is needed to join a campus (it proves the college shared it, not that the person is a student). There is no Student Rewards check yet. Colleges verify women's-hostel residents by phone. The code has no guessing limit yet.
 
 ## Layout
 

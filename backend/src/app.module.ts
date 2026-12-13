@@ -5,6 +5,7 @@ import { createDb, createPool } from './db/client';
 import { CLOCK, DB, GATEWAY, SystemClock } from './common/tokens';
 import { gatewayFromEnv } from './common/gateway';
 import { AuthGuard } from './common/auth';
+import { isDevelopment } from './common/env';
 import { AccountService } from './services/account.service';
 import { AdminService } from './services/admin.service';
 import { AuthService } from './services/auth.service';
@@ -24,7 +25,7 @@ import { AdminController, OpsController, ReportsController } from './http/admin.
 const POOL = Symbol('POOL');
 
 @Module({
-  imports: [JwtModule.register({ secret: process.env.JWT_SECRET ?? 'dev-only-secret', signOptions: { expiresIn: '30d' } })],
+  imports: [JwtModule.register({ secret: process.env.JWT_SECRET || (isDevelopment() ? 'dev-only-secret' : undefined), signOptions: { expiresIn: '30d' } })],
   controllers: [PublicController, MeController, PaymentsController, KitchenController, RiderController, DeskController, AdminController, OpsController, ReportsController],
   providers: [
     { provide: POOL, useFactory: () => createPool() },

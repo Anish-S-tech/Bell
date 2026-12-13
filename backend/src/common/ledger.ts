@@ -4,7 +4,8 @@ import { scanEvents } from '../db/schema';
 export type ScanType =
   | 'order_paid' | 'order_locked' | 'host_perk_refund' | 'sheet_sent' | 'package_packed' | 'container_sealed'
   | 'kitchen_late' | 'picked_up' | 'desk_arrival' | 'probe' | 'container_opened' | 'ready_sent'
-  | 'collected' | 'last_bite_listed' | 'last_bite_sold' | 'leaving_now' | 'run_cancelled' | 'rider_left_desk';
+  | 'collected' | 'last_bite_listed' | 'last_bite_sold' | 'leaving_now' | 'run_cancelled' | 'rider_left_desk'
+  | 'order_cancelled' | 'item_sold_out';
 
 export interface ScanInput {
   type: ScanType;

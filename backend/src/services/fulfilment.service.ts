@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, isNull, notExists, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import {
   batchKitchens, containerLoads, containers, creditEntries, deliveryBatches, handoverPoints, kitchens, lastBiteListings,
-  notifications, orderItems, orders, packages, probeReadings, runs, runSheetLines, runSheets, vehicleAssignments, users,
+  menuItems, notifications, orderItems, orders, packages, probeReadings, runMenuItems, runs, runSheetLines, runSheets, vehicleAssignments, users,
 } from '../db/schema';
 import { CLOCK, Clock, DB } from '../common/tokens';
 import { bad, conflict, forbidden, notFound } from '../common/errors';
@@ -134,6 +134,33 @@ export class FulfilmentService {
     if (ready.length) await tx.update(orders).set({ status: to }).where(and(inArray(orders.id, ready), inArray(orders.status, from[to] as any)));
   }
 
+  /** Today's run menus for the kitchen user's dishes, with the sold-out switch state. */
+  async kitchenMenus(p: Principal, date: string) {
+    const ks = this.kitchenIds(p);
+    const rows = await this.db.select({ runId: runs.id, run: runs.name, lockAt: runs.lockAt, status: runs.status, menuItemId: menuItems.id, item: menuItems.name, kitchen: kitchens.name, soldOut: runMenuItems.soldOut })
+      .from(runMenuItems).innerJoin(runs, eq(runs.id, runMenuItems.runId)).innerJoin(menuItems, eq(menuItems.id, runMenuItems.menuItemId))
+      .innerJoin(kitchens, eq(kitchens.id, menuItems.kitchenId))
+      .where(and(eq(runs.serviceDate, date), eq(runMenuItems.available, true), inArray(runs.status, ['scheduled', 'open']),
+        ks === 'all' ? sql`true` : ks.length ? inArray(menuItems.kitchenId, ks) : sql`false`))
+      .orderBy(asc(runs.readyAt), asc(menuItems.name));
+    return rows;
+  }
+
+  /** Kitchen marks a dish sold out (or back) for one run. Orders already paid are kept. */
+  async setSoldOut(p: Principal, runId: string, menuItemId: string, soldOut: boolean) {
+    const item = await this.db.query.menuItems.findFirst({ where: eq(menuItems.id, menuItemId) });
+    if (!item) throw notFound('Dish');
+    const ks = this.kitchenIds(p);
+    if (ks !== 'all' && !ks.includes(item.kitchenId)) throw forbidden('Not your kitchen');
+    const now = this.clock.now();
+    return this.db.transaction(async (tx) => {
+      const [row] = await tx.update(runMenuItems).set({ soldOut }).where(and(eq(runMenuItems.runId, runId), eq(runMenuItems.menuItemId, menuItemId))).returning();
+      if (!row) throw notFound('Dish on this run');
+      await recordScan(tx, { type: 'item_sold_out', at: now, actorUserId: p.id, runId, meta: { menuItemId, soldOut } });
+      return { runId, menuItemId, name: item.name, soldOut };
+    });
+  }
+
   // ---------- Rider ----------
 
   async riderAssignments(p: Principal, date: string) {
@@ -173,6 +200,18 @@ export class FulfilmentService {
       await this.advanceOrders(tx, moved.map((m) => m.orderId), 'in_transit');
       await tx.update(runs).set({ status: 'dispatched' }).where(and(eq(runs.id, batch!.runId), eq(runs.status, 'locked')));
       await recordScan(tx, { type: 'picked_up', at: now, actorUserId: p.id, runId: batch!.runId, batchKitchenId: bk!.id, meta: { assignmentId: va.id } });
+      // In-app "on the way" with an arrival estimate: departure plus the kitchen's ride time.
+      const kitchen = await tx.query.kitchens.findFirst({ where: eq(kitchens.id, bk!.kitchenId) });
+      const point = await tx.query.handoverPoints.findFirst({ where: eq(handoverPoints.id, batch!.handoverPointId) });
+      const arrive = new Date(now.getTime() + (kitchen?.rideMinutes ?? 0) * 60_000);
+      const run = await tx.query.runs.findFirst({ where: eq(runs.id, batch!.runId) });
+      const eta = istClock(run && arrive < run.readyAt ? run.readyAt : arrive);
+      const riding = await tx.selectDistinct({ id: orders.id, userId: orders.userId, bagCode: orders.bagCode }).from(orders)
+        .where(and(eq(orders.batchKitchenId, bk!.id), eq(orders.status, 'in_transit')));
+      await this.notify.enqueue(tx, riding.map((o) => ({
+        userId: o.userId, orderId: o.id, runId: batch!.runId, kind: 'general' as const,
+        body: `On the way: bag ${o.bagCode} left ${kitchen?.name ?? 'the kitchen'}. Ready to collect at ${point?.name ?? 'your desk'} from about ${eta}.`,
+      })));
       return { departedAt: now, packages: moved.length };
     });
   }
@@ -315,7 +354,7 @@ export class FulfilmentService {
 
   /**
    * Scan-to-take (SYS-052): the person scans the bag's QR. Allowed for the owner, a holder
-   * of the one-time delegate code, a member of the same group link, or the Last-Bite buyer.
+   * of the owner's one-time delegate code, or the Last-Bite buyer.
    */
   async collect(actorId: string, bagCode: string, delegateCode?: string) {
     const r = await this.collectTx(actorId, bagCode, delegateCode);
@@ -333,7 +372,7 @@ export class FulfilmentService {
       const [order] = await tx.select().from(orders).where(eq(orders.bagCode, bagCode.toUpperCase())).for('update');
       if (!order) throw notFound('Bag');
       const batch = await tx.query.deliveryBatches.findFirst({ where: eq(deliveryBatches.id, order.batchId) });
-      let how: 'owner' | 'delegate' | 'group' | 'last_bite';
+      let how: 'owner' | 'delegate' | 'last_bite';
       if (order.status === 'last_bite') {
         const listing = await tx.query.lastBiteListings.findFirst({ where: eq(lastBiteListings.orderId, order.id) });
         if (listing?.status !== 'sold' || listing.buyerUserId !== actorId) throw forbidden('This bag is on the Last-Bite shelf; buy it first');
@@ -348,8 +387,7 @@ export class FulfilmentService {
           if (order.delegateAttempts >= 5) throw forbidden('Too many wrong codes; ask the owner for a new one');
           if (!secretMatches(delegateCode, order.delegateCodeHash)) return { wrongCodeFor: order.id };
           how = 'delegate';
-        } else if (order.shareLinkId && (await this.isPaidMember(tx, order.shareLinkId, actorId))) how = 'group';
-        else throw forbidden('Only the owner, a friend with the delegate code, or a member of the same group can collect this bag');
+        } else throw forbidden('Only the owner, or a friend with the owner\'s delegate code, can collect this bag', 'not_your_bag');
       }
       const pending = await tx.select({ id: packages.id }).from(packages)
         .where(and(eq(packages.orderId, order.id), sql`${packages.status} not in ('at_handover', 'last_bite')`));
@@ -363,17 +401,15 @@ export class FulfilmentService {
     });
   }
 
-  private async isPaidMember(tx: Tx, shareLinkId: string, userId: string) {
-    const [r] = await tx.select({ id: orders.id }).from(orders)
-      .where(and(eq(orders.shareLinkId, shareLinkId), eq(orders.userId, userId), sql`${orders.paidAt} is not null`)).limit(1);
-    return !!r;
-  }
-
-  /** One friend collects for the whole group by scanning each bag. */
-  async collectMany(actorId: string, bagCodes: string[]) {
+  /**
+   * One person collects several bags: their own, and friends' bags with each friend's
+   * delegate code. Being in the same group is not enough (a forwarded group code must not
+   * let a stranger take everyone's food).
+   */
+  async collectMany(actorId: string, bags: { bagCode: string; delegateCode?: string }[]) {
     const results = [];
-    for (const code of bagCodes) {
-      try { results.push({ ok: true, ...(await this.collect(actorId, code)) }); }
+    for (const { bagCode: code, delegateCode } of bags) {
+      try { results.push({ ok: true, ...(await this.collect(actorId, code, delegateCode)) }); }
       catch (e: any) { results.push({ bagCode: code, ok: false, error: e?.response?.message ?? e.message }); }
     }
     return { results };

@@ -22,6 +22,8 @@ export interface ScheduleSeed {
 }
 export interface CampusSeed {
   code: string; name: string; city: string; mode: 'A' | 'B' | 'C' | 'D' | 'E'; language: string;
+  /** Demo college code students enter to join (shown on the login page's demo panel). */
+  joinCode: string;
   lanes: Record<Lane, boolean>;
   blocks: { name: string; kind: 'hostel_men' | 'hostel_women' | 'academic' | 'staff' | 'gate' | 'canteen'; curfew?: string }[];
   kitchens: KitchenSeed[];
@@ -40,7 +42,7 @@ const MON_FRI = [1, 2, 3, 4, 5];
 
 export const CAMPUSES: CampusSeed[] = [
   {
-    code: 'KIT-CHN', name: 'Kaveri Institute of Technology', city: 'Chennai', mode: 'D', language: 'English',
+    code: 'KIT-CHN', joinCode: 'KAVERI26', name: 'Kaveri Institute of Technology', city: 'Chennai', mode: 'D', language: 'English',
     lanes: { L1: true, L2: true, L3: true },
     blocks: [
       { name: 'Cauvery Hostel', kind: 'hostel_men' },
@@ -179,7 +181,7 @@ export const CAMPUSES: CampusSeed[] = [
     ],
   },
   {
-    code: 'TCE-PDK', name: 'Thenmozhi College of Engineering', city: 'Pudukkottai', mode: 'C', language: 'Tanglish',
+    code: 'TCE-PDK', joinCode: 'THENMOZHI26', name: 'Thenmozhi College of Engineering', city: 'Pudukkottai', mode: 'C', language: 'Tanglish',
     lanes: { L1: true, L2: true, L3: false },
     blocks: [
       { name: 'Boys Hostel', kind: 'hostel_men' },

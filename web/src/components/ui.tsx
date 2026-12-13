@@ -54,13 +54,13 @@ export function TempTag({ t }: { t: Temperature }) {
   return <span className={`temp temp-${t}`}>{icon}{t}</span>;
 }
 
-export function AddButton({ qty, onAdd, onRemove, disabled }: { qty: number; onAdd: () => void; onRemove: () => void; disabled?: boolean }) {
-  if (!qty) return <button className="add-btn" onClick={onAdd} disabled={disabled}>ADD<span>+</span></button>;
+export function AddButton({ qty, onAdd, onRemove, disabled, name }: { qty: number; onAdd: () => void; onRemove: () => void; disabled?: boolean; name?: string }) {
+  if (!qty) return <button className="add-btn" onClick={onAdd} disabled={disabled} aria-label={name ? `Add ${name}` : undefined}>ADD<span aria-hidden="true">+</span></button>;
   return (
-    <div className="stepper" role="group" aria-label="Quantity">
-      <button onClick={onRemove} aria-label="Remove one">−</button>
+    <div className="stepper" role="group" aria-label={name ? `Quantity of ${name}` : 'Quantity'}>
+      <button onClick={onRemove} aria-label={name ? `Remove one ${name}` : 'Remove one'}>−</button>
       <span aria-live="polite">{qty}</span>
-      <button onClick={onAdd} aria-label="Add one" disabled={qty >= 10}>+</button>
+      <button onClick={onAdd} aria-label={name ? `Add one more ${name}` : 'Add one'} disabled={qty >= 10}>+</button>
     </div>
   );
 }

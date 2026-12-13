@@ -3,7 +3,7 @@ import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import {
   batchKitchens, creditEntries, deliveryBatches, handoverPoints, kitchens, menuItems, orderItems, orders, packages,
-  payments, refunds, runMenuItems, runs, shareLinks, users, runWaitlist, notifications, campusBlocks,
+  payments, refunds, runMenuItems, runs, shareLinks, users, runWaitlist, notifications, campusBlocks, vehicleAssignments,
 } from '../db/schema';
 import { CLOCK, Clock, DB, GATEWAY } from '../common/tokens';
 import { bad, conflict, forbidden, notFound } from '../common/errors';
@@ -11,7 +11,8 @@ import { PaymentGateway } from '../common/gateway';
 import { recordScan } from '../common/ledger';
 import { bagCode as newBagCode, digits, hashSecret } from '../domain/codes';
 import { quoteFee, smallItemViolation } from '../domain/pricing';
-import { addMin, istAt, istDate } from '../domain/time';
+import { addMin, istAt, istClock, istDate } from '../domain/time';
+import { NotifyService } from './notify.service';
 import { CatalogService, LANE_POINT_TYPES } from './catalog.service';
 import { PaymentsService } from './payments.service';
 
@@ -40,6 +41,7 @@ export class OrdersService {
     @Inject(GATEWAY) private gateway: PaymentGateway,
     private catalog: CatalogService,
     private payments: PaymentsService,
+    private notify: NotifyService,
   ) {}
 
   /** Price preview: food, own fee and window, before paying (SYS-003). Writes nothing. */
@@ -89,6 +91,10 @@ export class OrdersService {
     if (!point || !point.active || point.campusId !== run.campusId) throw bad('bad_pickup_point', 'That pickup point is not on this campus');
     if (!LANE_POINT_TYPES[run.lane].includes(point.type)) throw bad('bad_pickup_point', `${point.name} does not serve ${run.lane} runs`);
     if (run.womenOnly && !point.womenOnly) throw bad('bad_pickup_point', `${run.name} delivers only to the women's hostel desk`);
+    // SEC-04: women-only runs and desks are for residents the college has verified.
+    if ((run.womenOnly || point.womenOnly) && !user.womenOnlyAccess) {
+      throw forbidden(`${run.womenOnly ? run.name : point.name} is for verified residents. Ask your warden to add your number.`, 'women_only');
+    }
     // SYS-059: deliveries to a hostel with a curfew must finish before it.
     if (point.blockId) {
       const block = await tx.query.campusBlocks.findFirst({ where: eq(campusBlocks.id, point.blockId) });
@@ -100,7 +106,7 @@ export class OrdersService {
     // Items must be on this run's menu and orderable.
     const ids = input.items.map((i) => i.menuItemId);
     if (new Set(ids).size !== ids.length) throw bad('duplicate_items', 'List each item once with a quantity');
-    const rows = await tx.select({ item: menuItems, kitchen: kitchens, available: runMenuItems.available })
+    const rows = await tx.select({ item: menuItems, kitchen: kitchens, available: runMenuItems.available, soldOut: runMenuItems.soldOut })
       .from(runMenuItems).innerJoin(menuItems, eq(menuItems.id, runMenuItems.menuItemId)).innerJoin(kitchens, eq(kitchens.id, menuItems.kitchenId))
       .where(and(eq(runMenuItems.runId, run.id), inArray(runMenuItems.menuItemId, ids)));
     const byId = new Map(rows.map((r) => [r.item.id, r]));
@@ -108,6 +114,11 @@ export class OrdersService {
       const r = byId.get(i.menuItemId);
       if (!r || !r.available || !r.item.active || !r.item.whitelisted || !r.kitchen.whitelisted || !r.kitchen.active) {
         throw bad('item_unavailable', 'An item is not on this run', { menuItemId: i.menuItemId });
+      }
+      const why = this.catalog.unavailableReason({ soldOut: r.soldOut, opensAt: r.kitchen.opensAt, closesAt: r.kitchen.closesAt, kitchenType: r.kitchen.type }, run);
+      if (why === 'sold_out') throw conflict('sold_out', `${r.item.name} is sold out for ${run.name}`, { menuItemId: i.menuItemId });
+      if (why === 'kitchen_closed') {
+        throw conflict('kitchen_closed', `${r.kitchen.name} is closed when ${run.name} is cooked (open ${r.kitchen.opensAt?.slice(0, 5)}–${r.kitchen.closesAt?.slice(0, 5)})`, { menuItemId: i.menuItemId });
       }
       if (!Number.isInteger(i.quantity) || i.quantity < 1 || i.quantity > 10) throw bad('bad_quantity', 'Quantity must be 1-10');
       return { item: r.item, kitchen: r.kitchen, quantity: i.quantity };
@@ -189,6 +200,10 @@ export class OrdersService {
   /** Creates a Slot awaiting payment and a payment order on UPI rails. */
   async create(userId: string, input: OrderInput) {
     const created = await this.db.transaction(async (tx) => {
+      // REL-01/02: one checkout at a time per run and per user, so two people cannot both take
+      // the last place and one person cannot spend the same credit twice. Locks in a fixed order.
+      await tx.select({ id: runs.id }).from(runs).where(eq(runs.id, input.runId)).for('update');
+      await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('update');
       const p = await this.prepare(tx, userId, input);
       const now = this.clock.now();
 
@@ -243,6 +258,34 @@ export class OrdersService {
     const g = await this.gateway.createOrder(order.totalPaise, order.bagCode);
     await this.db.insert(payments).values({ orderId: order.id, userId, provider: g.provider, providerOrderId: g.providerOrderId, amountPaise: order.totalPaise, status: 'created', createdAt: this.clock.now() });
     return { order: await this.orderView(order.id, userId), payment: g };
+  }
+
+  /**
+   * The student cancels before the run locks (UX-02). After the cut-off the kitchen is
+   * cooking, so it is too late. Paid orders are refunded in full and credits come back.
+   */
+  async cancel(userId: string, orderId: string) {
+    const now = this.clock.now();
+    return this.db.transaction(async (tx) => {
+      const [order] = await tx.select().from(orders).where(eq(orders.id, orderId)).for('update');
+      if (!order) throw notFound('Order');
+      if (order.userId !== userId) throw forbidden('Not your order');
+      const run = await tx.query.runs.findFirst({ where: eq(runs.id, order.runId) });
+      if (!['pending_payment', 'open'].includes(order.status)) throw conflict('not_cancellable', 'This order can no longer be cancelled');
+      if (now >= run!.lockAt) throw conflict('past_cutoff', `Orders can be cancelled until ${istClock(run!.lockAt)}; the kitchen is cooking now`);
+      const [pay] = await tx.select().from(payments).where(and(eq(payments.orderId, order.id), eq(payments.status, 'captured')));
+      if (pay && pay.amountPaise > 0) await this.payments.queueRefund(tx, pay.id, pay.amountPaise, 'Cancelled by student before cut-off', now);
+      if (order.creditUsedPaise > 0) {
+        await tx.insert(creditEntries).values({ userId, orderId: order.id, amountPaise: order.creditUsedPaise, reason: 'goodwill', note: 'Credit returned: order cancelled', createdAt: now }).onConflictDoNothing();
+      }
+      const status = order.status === 'pending_payment' ? 'expired' : 'refunded';
+      await tx.update(orders).set({ status }).where(eq(orders.id, order.id));
+      await recordScan(tx, { type: 'order_cancelled', at: now, actorUserId: userId, runId: order.runId, orderId: order.id });
+      if (status === 'refunded') {
+        await this.notify.enqueue(tx, { userId, orderId: order.id, runId: order.runId, kind: 'general', body: `Cancelled: bag ${order.bagCode}. ₹${(order.totalPaise / 100).toFixed(2)} goes back to your payment method.` });
+      }
+      return { id: order.id, status, refundPaise: pay?.amountPaise ?? 0, creditReturnedPaise: order.creditUsedPaise };
+    });
   }
 
   /** One-time delegate code so a friend can collect (SYS-005). Shown once; stored hashed. */
@@ -315,11 +358,19 @@ export class OrdersService {
       this.db.select().from(creditEntries).where(and(eq(creditEntries.orderId, order.id), sql`${creditEntries.userId} = ${userId}`)),
     ]);
     const point = await this.db.query.handoverPoints.findFirst({ where: eq(handoverPoints.id, batch!.handoverPointId) });
+    // The batch: everyone on this run going to the same desk. Counts only, never names (SYS-072).
+    const [inBatch] = await this.db.select({ n: sql<number>`count(*)::int` }).from(orders)
+      .where(and(eq(orders.batchId, order.batchId), inArray(orders.status, ['open', 'locked', 'packed', 'in_transit', 'at_handover', 'collected', 'last_bite'])));
+    const taken = await this.catalog.placesTaken(this.db, run!.id);
+    const arrival = await this.arrival(order, run!, kitchen!, batch!);
     const refundRows = pays.length ? await this.db.select().from(refunds).where(inArray(refunds.paymentId, pays.map((p) => p.id))) : [];
     return {
       id: order.id, bagCode: order.bagCode, status: order.status, lane: order.lane,
       run: { id: run!.id, name: run!.name, orderBy: run!.lockAt, readyAt: run!.readyAt, windowEndAt: run!.windowEndAt },
       pickupPoint: { id: point!.id, name: point!.name }, kitchen: { id: kitchen!.id, name: kitchen!.name },
+      batch: { ordersInBatch: inBatch.n, placesLeftOnRun: Math.max(0, run!.capacity - taken), runStatus: run!.status },
+      arrival,
+      canCancel: ['pending_payment', 'open'].includes(order.status) && this.clock.now() < run!.lockAt,
       groupOrder: !!order.shareLinkId, isHost: order.isHost,
       items: items.map((i) => ({ name: i.nameSnapshot, quantity: i.quantity, unitPricePaise: i.unitPricePaise })),
       packages: pkgs.map((p) => ({ label: p.label, temperature: p.temperature, status: p.status })),
@@ -332,6 +383,25 @@ export class OrdersService {
       leavingAt: order.leavingAt, expectedArrivalAt: order.expectedArrivalAt,
       collectedAt: order.collectedAt, collectedBySomeoneElse: !!order.collectedByUserId && order.collectedByUserId !== userId,
     };
+  }
+
+  /**
+   * When the student can collect, as precisely as we know it: the run's ready time until the
+   * rider leaves the kitchen, then departure plus ride time (never before the ready time, as
+   * bags are handed over from then), then the time the desk sent "Ready".
+   */
+  private async arrival(order: typeof orders.$inferSelect, run: typeof runs.$inferSelect, kitchen: typeof kitchens.$inferSelect, batch: typeof deliveryBatches.$inferSelect) {
+    const notBeforeReady = (d: Date) => (order.lane === 'L3' || d > run.readyAt ? d : run.readyAt);
+    if (batch.arrivedAt && ['at_handover', 'collected', 'last_bite'].includes(order.status)) {
+      return { at: batch.readySentAt ?? notBeforeReady(batch.arrivedAt), basis: 'arrived' as const, riderLeftAt: null };
+    }
+    if (order.lane === 'L2' && order.batchKitchenId) {
+      const [va] = await this.db.select().from(vehicleAssignments).where(eq(vehicleAssignments.batchKitchenId, order.batchKitchenId)).limit(1);
+      if (va?.departedAt) {
+        return { at: notBeforeReady(addMin(va.departedAt, kitchen.rideMinutes)), basis: 'rider' as const, riderLeftAt: va.departedAt };
+      }
+    }
+    return { at: run.readyAt, basis: 'timetable' as const, riderLeftAt: null };
   }
 
   serviceDateToday() { return istDate(this.clock.now()); }

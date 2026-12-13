@@ -1,11 +1,11 @@
 import { Body, Controller, Get, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { Inject } from '@nestjs/common';
 import { z } from 'zod';
-import { Auth, Me, Principal, assertCampusAdmin } from '../common/auth';
+import { Auth, Me, Principal, Role, assertCampusAdmin } from '../common/auth';
 import { DB } from '../common/tokens';
 import type { Db } from '../db/client';
 import { notFound } from '../common/errors';
-import { parse, zDate, zUuid } from '../common/validate';
+import { parse, zDate, zPhone, zUuid } from '../common/validate';
 import { AdminService } from '../services/admin.service';
 import * as ledger from '../services/ledger-queries';
 import { addDays, istDate } from '../domain/time';
@@ -23,6 +23,17 @@ export class AdminController {
   @Patch('campuses/:id/lanes/:lane')
   lane(@Me() p: Principal, @Param('id') id: string, @Param('lane') lane: string, @Body() body: unknown) {
     return this.admin.setLane(p, parse(zUuid, id), parse(zLane, lane), parse(z.object({ enabled: z.boolean() }), body).enabled);
+  }
+
+  @Get('campuses/:id/join-code') joinCode(@Me() p: Principal, @Param('id') id: string) { return this.admin.joinCode(p, parse(zUuid, id)); }
+  @Post('campuses/:id/join-code/rotate') rotate(@Me() p: Principal, @Param('id') id: string) { return this.admin.rotateJoinCode(p, parse(zUuid, id)); }
+
+  /** Verify a women's-hostel resident (or remove access); ops can also move a user to this college. */
+  @Patch('campuses/:id/members')
+  member(@Me() p: Principal, @Param('id') id: string, @Body() body: unknown) {
+    const b = parse(z.object({ phone: zPhone, womenOnlyAccess: z.boolean().optional(), moveHere: z.boolean().optional() })
+      .refine((v) => v.womenOnlyAccess !== undefined || v.moveHere, 'Nothing to change'), body);
+    return this.admin.updateMember(p, parse(zUuid, id), b);
   }
 
   @Post('campuses/:id/pickup-points')
@@ -122,6 +133,13 @@ export class OpsController {
   @Post('tick') tick() { return this.admin.tick(); }
 }
 
+const LEDGER_ROLES: Role[] = ['campus_admin', 'college_admin', 'kitchen_staff'];
+
+/** Staff see bags and runs of their own campus only; anything else looks like it does not exist. */
+function ownCampusOrNotFound(p: Principal, campusId: string, what: string) {
+  try { assertCampusAdmin(p, campusId, LEDGER_ROLES); } catch { throw notFound(what); }
+}
+
 /** Ledger reports for the college, the canteen and ops (IF-14). */
 @Controller('reports')
 @Auth('campus_admin', 'college_admin', 'kitchen_staff')
@@ -161,16 +179,18 @@ export class ReportsController {
   }
 
   @Get('bags/:bagCode')
-  async trace(@Param('bagCode') code: string) {
-    const t = await ledger.traceBag(this.db, code);
+  async trace(@Me() p: Principal, @Param('bagCode') code: string) {
+    const t = await ledger.traceBag(this.db, parse(z.string().min(5).max(9), code));
     if (!t) throw notFound('Bag');
+    ownCampusOrNotFound(p, t.order.campus_id, 'Bag');
     return t;
   }
 
   @Get('runs/:id')
-  async run(@Param('id') id: string) {
+  async run(@Me() p: Principal, @Param('id') id: string) {
     const r = await ledger.runSummary(this.db, parse(zUuid, id));
     if (!r) throw notFound('Run');
+    ownCampusOrNotFound(p, r.run.campus_id, 'Run');
     return r;
   }
 }

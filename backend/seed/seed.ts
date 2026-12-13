@@ -13,7 +13,7 @@ import 'dotenv/config';
 import { and, eq, inArray, sql, asc } from 'drizzle-orm';
 import { createDb, createPool, Db } from '../src/db/client';
 import * as s from '../src/db/schema';
-import { ManualClock } from '../src/common/tokens';
+import { ManualClock, SystemClock } from '../src/common/tokens';
 import { MockGateway } from '../src/common/gateway';
 import type { Principal, RoleGrant } from '../src/common/auth';
 import { NotifyService } from '../src/services/notify.service';
@@ -96,7 +96,7 @@ async function insertStatic(db: Db, today: string) {
   let campusNo = 0;
   for (const cs of CAMPUSES) {
     campusNo++;
-    const [campus] = await db.insert(s.campuses).values({ code: cs.code, name: cs.name, city: cs.city, mode: cs.mode, language: cs.language }).returning();
+    const [campus] = await db.insert(s.campuses).values({ code: cs.code, joinCode: cs.joinCode, name: cs.name, city: cs.city, mode: cs.mode, language: cs.language }).returning();
     await db.insert(s.laneSwitches).values((['L1', 'L2', 'L3'] as const).map((lane) => ({ campusId: campus.id, lane, enabled: cs.lanes[lane], changedBy: ops.id })));
     const blocks = await db.insert(s.campusBlocks).values(cs.blocks.map((b) => ({ campusId: campus.id, name: b.name, kind: b.kind, curfew: b.curfew ?? null }))).returning();
     const blockId = new Map(blocks.map((b) => [b.name, b.id]));
@@ -171,7 +171,8 @@ async function insertStatic(db: Db, today: string) {
       n++;
       const name = `${pick(female ? FIRST_NAMES_F : FIRST_NAMES_M)} ${pick(INITIALS.split(''))}`;
       const phone = `90000${campusNo}${String(n).padStart(4, '0')}`;
-      const [u] = await db.insert(s.users).values({ phone, name, type, campusId: campus.id, defaultHandoverPointId: points.get(point)!.id }).returning();
+      const womenOnlyAccess = !!points.get(point)!.womenOnly; // the warden's roster
+      const [u] = await db.insert(s.users).values({ phone, name, type, campusId: campus.id, defaultHandoverPointId: points.get(point)!.id, womenOnlyAccess }).returning();
       users.push({ id: u.id, name, phone, point, type, female });
     };
     for (const g of cs.people.students) for (let i = 0; i < g.count; i++) await addUser(g.point, 'student', !!points.get(g.point)!.womenOnly || (cs.code === 'TCE-PDK' && chance(0.3)));
@@ -202,7 +203,7 @@ async function main() {
     process.exit(1);
   }
 
-  const realNow = new Date();
+  const realNow = new SystemClock().now(); // honours BELL_CLOCK_SHIFT_MIN in development
   const today = istDate(realNow);
   const days = Number(process.env.SEED_DAYS ?? 14);
   const t0 = Date.now();
@@ -214,7 +215,7 @@ async function main() {
   const catalog = new CatalogService(db, clock);
   const gateway = new MockGateway();
   const payments = new PaymentsService(db, clock, gateway, notify);
-  const orders = new OrdersService(db, clock, gateway, catalog, payments);
+  const orders = new OrdersService(db, clock, gateway, catalog, payments, notify);
   const fulfilment = new FulfilmentService(db, clock, notify);
   const scheduler = new SchedulerService(db, clock, catalog, notify, payments, orders, fulfilment);
   const share = new ShareService(db, clock, catalog, orders);
@@ -424,11 +425,19 @@ async function main() {
           continue;
         }
         if (o.shareLinkId && roll < 0.5) {
-          // One friend scans the whole group's bags.
+          // One friend collects for the group: each other member gives them a delegate code.
           const groupBags = waiting.filter((w) => w.shareLinkId === o.shareLinkId && (w.id === o.id || !scheduledCollect.has(w.id)));
           groupBags.forEach((g) => scheduledCollect.add(g.id));
           const collector = pick(groupBags);
-          sim.at(addMin(base, between(1, 9)), async () => { await attempt('collect_group', () => fulfilment.collectMany(collector.userId, groupBags.map((g) => g.bagCode))); });
+          sim.at(addMin(base, between(1, 9)), async () => {
+            const bags: { bagCode: string; delegateCode?: string }[] = [];
+            for (const g of groupBags) {
+              if (g.userId === collector.userId) { bags.push({ bagCode: g.bagCode }); continue; }
+              const code: any = await attempt('delegate_code', () => orders.issueDelegateCode(g.userId, g.id));
+              if (code) bags.push({ bagCode: g.bagCode, delegateCode: code.delegateCode });
+            }
+            await attempt('collect_group', () => fulfilment.collectMany(collector.userId, bags));
+          });
           continue;
         }
         const window = (+run.windowEndAt - +run.readyAt) / 60000;

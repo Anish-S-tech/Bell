@@ -125,6 +125,11 @@ Partner accounts get a **Partner** section with kitchen run sheets, rider trips,
 - **The scheduler runs every 30 seconds** inside the API and moves runs along (open → lock → packed → ready → Last-Bite). To move it on demand, sign in as the ops admin and open Partner → Ops → *Run scheduler now*, or call `POST /ops/tick`.
 - **OTP limit:** each phone can request 3 codes per 10 minutes. If you see "Too many codes requested", use another seeded phone.
 - **Messages:** WhatsApp and push messages are printed in the API console unless their keys are set in `.env`.
+- **Joining a college:** new users enter the college code (seeded: `KAVERI26` for Kaveri, `THENMOZHI26` for Thenmozhi; also shown on the login page's demo panel, which must go before a real pilot). College admins see and replace the code under Partner → College.
+- **College and women's hostel:** a user can change college only until their first order; after that ops moves them. The women-only desk and the women's run are for residents the college has verified (`PATCH /admin/campuses/:id/members` with `{ phone, womenOnlyAccess: true }`). Seeded Tamirabarani residents are already verified.
+- **Ordering rules students see:** each run has a fixed "order by" time; students can cancel for a full refund until then. Kitchens switch a dish to "Sold out" per run (Partner → Kitchen), and dishes from a kitchen that is closed when the run cooks are greyed out. Only the owner collects a bag, or a friend with the owner's one-time delegate code; being in the same group is not enough.
+- **Arrival:** the order page shows the batch (counts only), when the bag can be collected, and refreshes itself; "On the way" and "Ready" appear in the app (and as a browser notification if the student allows it). WhatsApp and push sending are still not connected.
+- **After pulling these changes,** run `npm run db:migrate` in `backend/` (or `db:reset` and reseed) before starting the API: migrations add `users.women_only_access`, `campuses.join_code` and `run_menu_items.sold_out`. An existing database has no college code until an admin makes one (Partner → College → New code); until then, joining that college needs no code.
 
 ---
 
@@ -158,6 +163,9 @@ Run these in **`backend/`**:
 | `npm run db:generate` | Create a migration after changing `src/db/schema.ts` |
 | `npm run db:local` | In-memory Postgres on :5433 |
 | `npm run smoke` | 41 end-to-end checks against a running API (see the note below) |
+| `npm run test:unit` | Unit tests (no database needed) |
+| `npm run test:api` | API and security tests against a running, seeded API (`API_URL`, default `http://localhost:3100`). Order tests need a hostel run taking orders (Night run 7–9 PM IST, or the exam late run in exam week). Outside that window, seed and start the API with the same `BELL_CLOCK_SHIFT_MIN` (development only), for example `-150` at 10 PM |
+| `npm run test:flow` | End-to-end order → cook → ride → desk → collect on a simulated clock, straight against a seeded database with no API connected. Moves that database's runs forward a day: run it last, then reseed |
 | `npm run typecheck` | TypeScript check |
 | `npm run mcp:check` | Start the Ledger MCP server and call two tools |
 
@@ -225,7 +233,7 @@ More detail: [`backend/README.md`](backend/README.md) covers the API, data model
 |---|---|---|
 | `DATABASE_URL` | yes | Postgres connection string |
 | `PORT` | no | API port, default `3000` |
-| `NODE_ENV` | no | `development` enables the dev OTP, mock payment endpoints and the test console |
+| `NODE_ENV` | yes | Must be exactly `development` (or `test`) for the fixed OTP `123456`, mock payments and the test console. Any other value, or none, gets production behaviour: real OTPs, a required 32-character `JWT_SECRET`, and `PAYMENT_PROVIDER=razorpay` |
 | `JWT_SECRET` | yes in production | At least 32 random characters in production |
 | `PAYMENT_PROVIDER` | no | `mock` (default) or `razorpay` (with the `RAZORPAY_*` keys) |
 | `WHATSAPP_*`, `FCM_SERVER_KEY` | no | Real messaging; when blank, messages are logged to the console |

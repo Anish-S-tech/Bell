@@ -8,7 +8,7 @@ import {
 import { CLOCK, Clock, DB } from '../common/tokens';
 import { notFound } from '../common/errors';
 import { DEFAULT_RULES, FeeRule } from '../domain/pricing';
-import { istAt, istDate } from '../domain/time';
+import { istAt, istDate, openAt } from '../domain/time';
 
 type Lane = 'L1' | 'L2' | 'L3';
 
@@ -44,12 +44,13 @@ export class CatalogService {
       this.db.select().from(campusCalendar).where(and(eq(campusCalendar.campusId, campusId), gte(campusCalendar.endDate, istDate(this.clock.now())))),
     ]);
     const blockName = new Map(blocks.map((b) => [b.id, b.name]));
+    const curfew = new Map(blocks.map((b) => [b.id, b.curfew?.slice(0, 5) ?? null]));
     return {
       id: campus.id, code: campus.code, name: campus.name, city: campus.city, mode: campus.mode, language: campus.language,
       lanes: (['L1', 'L2', 'L3'] as Lane[]).map((l) => ({ lane: l, enabled: lanes.find((x) => x.lane === l)?.enabled ?? false })),
       pickupPoints: points.map((p) => ({
         id: p.id, name: p.name, type: p.type, lane: p.lane, block: p.blockId ? blockName.get(p.blockId) : null,
-        hasFreezer: p.hasFreezer, womenOnly: p.womenOnly,
+        hasFreezer: p.hasFreezer, womenOnly: p.womenOnly, gateClosesAt: p.blockId ? curfew.get(p.blockId) ?? null : null,
       })),
       kitchens: ks,
       upcoming: calendar.map((c) => ({ kind: c.kind, label: c.label, startDate: c.startDate, endDate: c.endDate })),
@@ -93,25 +94,41 @@ export class CatalogService {
   runView(r: typeof runs.$inferSelect, taken: number, now: Date) {
     return {
       id: r.id, name: r.name, lane: r.lane, serviceDate: r.serviceDate, status: r.status,
-      orderBy: r.lockAt, readyAt: r.readyAt, windowEndAt: r.windowEndAt, womenOnly: r.womenOnly,
+      opensAt: r.opensAt, orderBy: r.lockAt, readyAt: r.readyAt, windowEndAt: r.windowEndAt, womenOnly: r.womenOnly,
       placesLeft: Math.max(0, r.capacity - taken), canOrder: r.status === 'open' && now < r.lockAt && taken < r.capacity,
     };
+  }
+
+  /**
+   * Why a dish on a run's menu cannot be ordered, or null. Sold-out and closed-kitchen dishes
+   * stay on the menu, greyed out, so students know what to expect next time.
+   */
+  unavailableReason(i: { soldOut: boolean; opensAt: string | null; closesAt: string | null; kitchenType: string }, run: typeof runs.$inferSelect): 'sold_out' | 'kitchen_closed' | null {
+    if (i.soldOut) return 'sold_out';
+    // The kitchen must be open when it packs the food (T-25); Instamart is always open.
+    if (i.kitchenType !== 'instamart' && !openAt(i.opensAt, i.closesAt, run.packBy)) return 'kitchen_closed';
+    return null;
   }
 
   /** Run detail with its Run Menu. */
   async runDetail(runId: string) {
     const run = await this.db.query.runs.findFirst({ where: eq(runs.id, runId) });
     if (!run) throw notFound('Run');
-    const items = await this.db.select({
+    const rows = await this.db.select({
       id: menuItems.id, name: menuItems.name, category: menuItems.category, pricePaise: menuItems.pricePaise,
       temperature: menuItems.temperature, isLight: menuItems.isLight, featured: runMenuItems.featured,
       kitchenId: kitchens.id, kitchenName: kitchens.name, kitchenType: kitchens.type,
+      soldOut: runMenuItems.soldOut, opensAt: kitchens.opensAt, closesAt: kitchens.closesAt,
     }).from(runMenuItems)
       .innerJoin(menuItems, eq(menuItems.id, runMenuItems.menuItemId))
       .innerJoin(kitchens, eq(kitchens.id, menuItems.kitchenId))
       .where(and(eq(runMenuItems.runId, runId), eq(runMenuItems.available, true), eq(menuItems.active, true),
         eq(menuItems.whitelisted, true), eq(kitchens.whitelisted, true), eq(kitchens.active, true)))
       .orderBy(desc(runMenuItems.featured), asc(menuItems.pricePaise));
+    const items = rows.map(({ soldOut, opensAt, closesAt, ...i }) => ({
+      ...i, unavailable: this.unavailableReason({ soldOut, opensAt, closesAt, kitchenType: i.kitchenType }, run),
+      kitchenHours: opensAt && closesAt ? { opensAt: opensAt.slice(0, 5), closesAt: closesAt.slice(0, 5) } : null,
+    }));
     const points = await this.db.select({ id: handoverPoints.id, name: handoverPoints.name, type: handoverPoints.type, hasFreezer: handoverPoints.hasFreezer, womenOnly: handoverPoints.womenOnly, kitchenId: handoverPoints.kitchenId })
       .from(handoverPoints)
       .where(and(eq(handoverPoints.campusId, run.campusId), eq(handoverPoints.active, true), inArray(handoverPoints.type, LANE_POINT_TYPES[run.lane] as any)));

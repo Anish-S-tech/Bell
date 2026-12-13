@@ -14,5 +14,5 @@
     "resolveJsonModule": true,
     "sourceMap": true
   },
-  "include": ["src", "seed", "scripts"]
+  "include": ["src", "seed", "scripts", "test"]
 }

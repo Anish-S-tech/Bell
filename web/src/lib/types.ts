@@ -18,11 +18,17 @@ export interface Me {
   campus: { id: string; name: string } | null;
   pickupPoint: { id: string; name: string; lane: Lane } | null;
   creditBalancePaise: number;
+  /** Verified by the college as a resident of a women-only hostel. */
+  womenOnlyAccess: boolean;
+  /** False once the user has ordered: after that only the college can change it. */
+  canChangeCampus: boolean;
 }
 
 export interface CampusListItem { id: string; code: string; name: string; city: string }
 export interface PickupPoint {
   id: string; name: string; type: string; lane: Lane; block: string | null; hasFreezer: boolean; womenOnly: boolean;
+  /** Hostel gate or curfew time ('HH:MM'), if the hostel has one. */
+  gateClosesAt: string | null;
 }
 export interface Campus {
   id: string; code: string; name: string; city: string; mode: string; language: string;
@@ -34,11 +40,16 @@ export interface Campus {
 
 export interface RunSummary {
   id: string; name: string; lane: Lane; serviceDate: string; status: RunStatus;
+  /** When the run starts taking orders. */
+  opensAt: string;
   orderBy: string; readyAt: string; windowEndAt: string; womenOnly: boolean; placesLeft: number; canOrder: boolean;
 }
 export interface MenuItem {
   id: string; name: string; category: string; pricePaise: number; temperature: Temperature; isLight: boolean; featured: boolean;
   kitchenId: string; kitchenName: string; kitchenType: string;
+  /** Why it cannot be ordered on this run: sold out, or the kitchen is closed when the run cooks. */
+  unavailable: 'sold_out' | 'kitchen_closed' | null;
+  kitchenHours: { opensAt: string; closesAt: string } | null;
 }
 export interface RunDetail extends RunSummary {
   menu: MenuItem[];
@@ -67,6 +78,11 @@ export interface OrderView {
   id: string; bagCode: string; status: OrderStatus; lane: Lane;
   run: { id: string; name: string; orderBy: string; readyAt: string; windowEndAt: string };
   pickupPoint: { id: string; name: string }; kitchen: { id: string; name: string };
+  /** Everyone on this run going to the same desk: counts only. */
+  batch: { ordersInBatch: number; placesLeftOnRun: number; runStatus: RunStatus };
+  /** When the bag reaches the desk: the timetable, then the rider's departure, then the desk scan. */
+  arrival: { at: string; basis: 'timetable' | 'rider' | 'arrived'; riderLeftAt: string | null };
+  canCancel: boolean;
   groupOrder: boolean; isHost: boolean;
   items: { name: string; quantity: number; unitPricePaise: number }[];
   packages: { label: string; temperature: Temperature; status: string }[];
@@ -158,3 +174,7 @@ export interface Schedule {
   examOnly: boolean; womenOnly: boolean; capacity: number; active: boolean; menu: { id: string; name: string }[];
 }
 export type TickResult = Record<string, number>;
+
+export interface KitchenMenuRow { runId: string; run: string; lockAt: string; status: RunStatus; menuItemId: string; item: string; kitchen: string; soldOut: boolean }
+export interface CancelResult { id: string; status: OrderStatus; refundPaise: number; creditReturnedPaise: number }
+export interface MemberResult { userId: string; name: string; campusId: string; womenOnlyAccess: boolean }

@@ -29,6 +29,25 @@ export function isoWeekday(dateStr: string): number {
   return d === 0 ? 7 : d;
 }
 
+/**
+ * Is a place with opening hours open at this instant (IST)? 'HH:MM' or 'HH:MM:SS'. No hours
+ * means always open. A closing time at or before the opening time runs past midnight.
+ */
+export function openAt(opensAt: string | null | undefined, closesAt: string | null | undefined, at: Date): boolean {
+  if (!opensAt || !closesAt) return true;
+  const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const x = new Date(at.getTime() + IST_OFFSET_MIN * MIN);
+  const now = x.getUTCHours() * 60 + x.getUTCMinutes();
+  const open = toMin(opensAt);
+  const close = toMin(closesAt);
+  return close > open ? now >= open && now < close : now >= open || now < close;
+}
+
+/** Hour of the day (0-23) in IST. */
+export function istHour(d: Date): number {
+  return new Date(d.getTime() + IST_OFFSET_MIN * MIN).getUTCHours();
+}
+
 /** 'HH:MM' in IST, for messages. */
 export function istClock(d: Date): string {
   const x = new Date(d.getTime() + IST_OFFSET_MIN * MIN);

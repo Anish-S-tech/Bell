@@ -8,6 +8,20 @@
       "when": 1796908547770,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797086510855,
+      "tag": "0001_women_only_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797176772029,
+      "tag": "0002_college_code_sold_out",
+      "breakpoints": true
     }
   ]
 }
