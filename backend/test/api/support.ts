@@ -84,15 +84,24 @@ export async function world() {
   };
 }
 
-/** Seeded college codes (seed/data.ts). */
-export const CHN_CODE = 'KAVERI26';
+/** Seeded joining rules (seed/data.ts): Kaveri joins by college email, Thenmozhi by code. */
+export const CHN_DOMAIN = 'kaveri.test';
 export const PDK_CODE = 'THENMOZHI26';
+/** The email code is fixed in development, like the login OTP. */
+export const DEV_EMAIL_CODE = '123456';
 
-/** A brand-new user on the Chennai campus with the Cauvery desk saved. */
+/** Join a college by verifying a college email (send the code, then check it). */
+export async function joinByEmail(token: string, campusId: string, email: string, defaultHandoverPointId?: string) {
+  const sent = await call('POST', '/me/college/email', { token, body: { campusId, email, consent: true } });
+  if (sent.status !== 201) return sent;
+  return call('POST', '/me/college/verify', { token, body: { campusId, email, code: DEV_EMAIL_CODE, ...(defaultHandoverPointId ? { defaultHandoverPointId } : {}) } });
+}
+
+/** A brand-new user on the Chennai campus, verified by college email, with the Cauvery desk saved. */
 export async function newStudent(w: Awaited<ReturnType<typeof world>>, name = 'API Test Student') {
   const s = await login(freshPhone(), name);
-  const r = await call('PATCH', '/me', { token: s.token, body: { campusId: w.chn.id, joinCode: CHN_CODE, defaultHandoverPointId: w.points.cauvery.id } });
-  if (r.status !== 200) throw new Error(`PATCH /me -> ${r.status} ${JSON.stringify(r.body)}`);
+  const r = await joinByEmail(s.token, w.chn.id, `t${s.user.phone}@${CHN_DOMAIN}`, w.points.cauvery.id);
+  if (r.status !== 201) throw new Error(`join by email -> ${r.status} ${JSON.stringify(r.body)}`);
   return s as { token: string; user: { id: string; phone: string } };
 }
 

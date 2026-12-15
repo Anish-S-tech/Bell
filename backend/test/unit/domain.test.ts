@@ -4,6 +4,7 @@ import { addDays, addMin, istAt, istClock, istDate, istHour, isoWeekday, rupees 
 import { bagCode, digits, hashSecret, randomCode, secretMatches, shareCode } from '../../src/domain/codes';
 import { AUTO_THRESHOLD, BIKE_CAPACITY, planVehicles } from '../../src/domain/vehicles';
 import { forecastOrders } from '../../src/domain/forecast';
+import { academicYearEnd, emailDomainAllowed, maskEmail, normaliseEmail } from '../../src/domain/college';
 import { buildRunMessage, pickRule, validateMessage, type TriggerInput } from '../../src/domain/triggers';
 
 describe('time (IST, UTC+05:30)', () => {
@@ -193,5 +194,30 @@ describe('why a dish cannot be ordered', () => {
     expect(c.unavailableReason({ soldOut: false, opensAt: '07:30:00', closesAt: '17:00:00', kitchenType: 'canteen' }, run)).toBe('kitchen_closed');
     expect(c.unavailableReason({ soldOut: false, opensAt: '07:30:00', closesAt: '17:00:00', kitchenType: 'instamart' }, run)).toBeNull();
     expect(c.unavailableReason({ soldOut: false, opensAt: null, closesAt: null, kitchenType: 'restaurant' }, run)).toBeNull();
+  });
+});
+
+describe('college email (who belongs to a college)', () => {
+  it('normalises addresses and rejects things that are not one address', () => {
+    expect(normaliseEmail('  Ram.K@SECE.ac.in ')).toBe('ram.k@sece.ac.in');
+    for (const bad of ['ram', 'ram@', '@sece.ac.in', 'ram@sece', 'a b@sece.ac.in', 'ram@sece.ac.in,x@y.com']) expect(normaliseEmail(bad), bad).toBeNull();
+  });
+  it('matches the domain exactly; sub-domains only when listed', () => {
+    const d = ['sece.ac.in', 'staff.sece.ac.in'];
+    expect(emailDomainAllowed('ram@sece.ac.in', d)).toBe(true);
+    expect(emailDomainAllowed('prof@staff.sece.ac.in', d)).toBe(true);
+    expect(emailDomainAllowed('x@alumni.sece.ac.in', d)).toBe(false);
+    expect(emailDomainAllowed('x@sece.ac.in.evil.com', d)).toBe(false);
+    expect(emailDomainAllowed('x@notsece.ac.in', d)).toBe(false);
+    expect(emailDomainAllowed('x@sece.ac.in', [])).toBe(false);
+  });
+  it('verification lasts until the next 30 June, 23:59 IST', () => {
+    expect(academicYearEnd(istAt('2026-12-15', '10:00')).toISOString()).toBe(istAt('2027-06-30', '23:59').toISOString());
+    expect(academicYearEnd(istAt('2027-03-01', '10:00')).toISOString()).toBe(istAt('2027-06-30', '23:59').toISOString());
+    expect(academicYearEnd(istAt('2027-06-30', '23:58')).toISOString()).toBe(istAt('2027-06-30', '23:59').toISOString());
+    expect(academicYearEnd(istAt('2027-07-01', '00:00')).toISOString()).toBe(istAt('2028-06-30', '23:59').toISOString());
+  });
+  it('masks the address in messages', () => {
+    expect(maskEmail('ramesh@sece.ac.in')).toBe('r***@sece.ac.in');
   });
 });

@@ -47,11 +47,13 @@ export class AuthService {
     if (!user) [user] = await this.db.insert(users).values({ phone, name: name?.trim() || 'Bell user', createdAt: now }).returning();
     const roles = await this.db.select({ role: staffRoles.role }).from(staffRoles).where(eq(staffRoles.userId, user.id));
     const token = await this.jwt.signAsync({ sub: user.id });
+    const isOps = roles.some((r) => r.role === 'ops_admin');
     return {
       token, isNew,
       user: { id: user.id, name: user.name, phone: user.phone, campusId: user.campusId, defaultHandoverPointId: user.defaultHandoverPointId, roles: roles.map((r) => r.role) },
-      // New users pick a college and a pickup point next (PATCH /me).
-      needsLocation: !user.campusId || !user.defaultHandoverPointId,
+      // Customers pick a college and a pickup point next (PATCH /me). Bell ops run every college
+      // and never order as ops, so they go straight to their dashboard.
+      needsLocation: !isOps && (!user.campusId || !user.defaultHandoverPointId),
     };
   }
 }

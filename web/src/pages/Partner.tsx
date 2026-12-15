@@ -23,7 +23,9 @@ export default function Partner() {
   const { roles } = useAuth();
   const [params, setParams] = useSearchParams();
   const isOps = roles.includes('ops_admin');
-  const tabs = TABS.filter((t) => (t.id === 'ops' ? isOps : isOps || t.roles.some((r) => roles.includes(r as never))));
+  // Ops see their own tab first, then every college's screens.
+  const tabs = TABS.filter((t) => (t.id === 'ops' ? isOps : isOps || t.roles.some((r) => roles.includes(r as never))))
+    .sort((a, b) => (isOps ? Number(b.id === 'ops') - Number(a.id === 'ops') : 0));
   const tab = (tabs.find((t) => t.id === params.get('tab'))?.id ?? tabs[0]?.id) as Tab | undefined;
   const [date, setDate] = useState(istDate());
 
@@ -40,7 +42,7 @@ export default function Partner() {
         {tab === 'rider' && <RiderTab date={date} />}
         {tab === 'desk' && <DeskTab date={date} />}
         {tab === 'college' && <CollegeTab />}
-        {tab === 'ops' && <OpsTab />}
+        {tab === 'ops' && <><CollegesOverview open={(id) => setParams({ tab: 'college', college: id })} /><OpsTab /></>}
       </div>
     </div>
   );
@@ -98,34 +100,21 @@ function AccessCard({ campusId }: { campusId: string }) {
   const toast = useToast();
   const { roles } = useAuth();
   const code = useQuery({ queryKey: ['joinCode', campusId], queryFn: () => api.joinCode(campusId) });
-  const [phone, setPhone] = useState('');
-  const [busy, setBusy] = useState(false);
   const canRotate = roles.includes('campus_admin' as never) || roles.includes('ops_admin' as never);
   const rotate = async () => {
     if (!confirm('Make a new college code? The old code stops working for new sign-ups; students who already joined are not affected.')) return;
     try { await api.rotateJoinCode(campusId); code.refetch(); toast.ok('New college code ready. Share it on the notice board.'); } catch (e) { toast.error(e); }
   };
-  const resident = async (womenOnlyAccess: boolean) => {
-    setBusy(true);
-    try {
-      const r = await api.updateMember(campusId, { phone, womenOnlyAccess });
-      toast.ok(womenOnlyAccess ? `${r.name} can now use the women's hostel desk` : `${r.name}'s access removed`);
-      setPhone('');
-    } catch (e) { toast.error(e); } finally { setBusy(false); }
-  };
   return (
     <section className="card">
       <h3><KeyRound size={18} /> Who can use Bell</h3>
-      <p className="muted small">New users need this college code to join. Post it on hostel notice boards and class groups.</p>
+      {code.data?.emailDomains.length ? (
+        <p className="muted small"><ShieldCheck size={14} /> Students and staff join by verifying their college email: {code.data.emailDomains.map((d) => '@' + d).join(', ')}. No approval needed from you. Ask Bell ops to change these domains.</p>
+      ) : null}
+      <p className="muted small">{code.data?.emailDomains.length ? 'Backup college code, for anyone without a college email yet:' : 'New users need this college code to join. Post it on hostel notice boards and class groups.'}</p>
       <p className="row-between"><b className="mono bag-code">{code.data?.joinCode ?? (code.isLoading ? '…' : 'No code set')}</b>
         {canRotate && <button className="btn btn-outline btn-sm" onClick={rotate}><RefreshCw size={15} /> New code</button>}</p>
-      <h3 style={{ marginTop: 16 }}><ShieldCheck size={18} /> Women's hostel residents</h3>
-      <p className="muted small">The warden adds a resident's phone number; only residents can choose the women's hostel desk or the women's run. The student must have signed in to Bell once.</p>
-      <div className="row-gap">
-        <input className="input grow" inputMode="numeric" maxLength={10} value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))} placeholder="10-digit phone" aria-label="Resident's phone number" />
-        <button className="btn" disabled={busy || phone.length !== 10} onClick={() => resident(true)}>Add</button>
-        <button className="btn btn-outline" disabled={busy || phone.length !== 10} onClick={() => resident(false)}>Remove</button>
-      </div>
+      <p className="muted small">Women's hostel: the rider leaves sealed bags at the entrance; the warden keeps them safe and hands each one over against its bag code.</p>
     </section>
   );
 }
@@ -280,7 +269,9 @@ function DeskBatchDetail({ b, date }: { b: DeskBatch; date: string }) {
 function CollegeTab() {
   const { me } = useAuth();
   const campuses = useQuery({ queryKey: ['campuses'], queryFn: api.campuses });
-  const [cid, setCid] = useState<string>();
+  // Ops open a college from the Colleges table (?college=<id>).
+  const [params] = useSearchParams();
+  const [cid, setCid] = useState<string | undefined>(params.get('college') ?? undefined);
   const campusId = cid ?? me?.campus?.id ?? campuses.data?.[0]?.id;
   const month = istDate().slice(0, 7);
   const today = istDate();
@@ -404,6 +395,51 @@ function CollegeTab() {
 }
 
 // ---------------- Ops ----------------
+const RUN_STATE: [string, string][] = [['open', 'open'], ['locked', 'cooking'], ['dispatched', 'on the way'], ['at_handover', 'at desk'], ['closed', 'done'], ['scheduled', 'later'], ['cancelled', 'cancelled']];
+
+/** Every college on Bell at a glance: how students join, members, orders, on-time and today's runs. */
+function CollegesOverview({ open }: { open: (campusId: string) => void }) {
+  const q = useQuery({ queryKey: ['opsColleges'], queryFn: api.opsColleges, refetchInterval: 60_000 });
+  if (q.error) return <ErrorState error={q.error} retry={() => q.refetch()} />;
+  if (!q.data) return <CardSkeletons n={2} />;
+  const { totals, colleges, month } = q.data;
+  const monthName = new Date(`${month}-01T00:00:00+05:30`).toLocaleDateString('en-IN', { month: 'long' });
+  return (
+    <section className="card ops-colleges">
+      <h3><Landmark size={18} /> Colleges on Bell</h3>
+      <div className="kpis kpis-ops">
+        <div className="kpi"><small>Colleges live</small><b>{totals.colleges}</b></div>
+        <div className="kpi"><small>Members</small><b>{totals.members}</b><span>+{totals.newThisWeek} this week</span></div>
+        <div className="kpi"><small>Orders in {monthName}</small><b>{totals.ordersThisMonth}</b><span>{rupees(totals.valueThisMonthPaise)}</span></div>
+        <div className="kpi"><small>Ready on time</small><b>{totals.onTimePct == null ? '—' : `${totals.onTimePct}%`}</b><span>hostel runs, {monthName}</span></div>
+      </div>
+      <div className="table-scroll">
+        <table className="ops-table">
+          <thead><tr>
+            <th>College</th><th>Joins with</th><th className="num">Members</th><th className="num">New (7 days)</th>
+            <th className="num">Orders · {monthName}</th><th className="num">On time</th><th className="num">Last-Bite</th><th>Runs today</th>
+          </tr></thead>
+          <tbody>
+            {colleges.map((c) => (
+              <tr key={c.id} onClick={() => open(c.id)} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') open(c.id); }} aria-label={`Open ${c.name}`}>
+                <td><b>{c.name}</b><small className="block muted">{c.city}{c.active ? '' : ' · paused'}</small></td>
+                <td>{c.joinWith === 'email' ? <>Email<small className="block muted">{c.emailDomains.map((d) => '@' + d).join(', ')}</small></> : c.joinWith === 'code' ? 'College code' : <span className="bad-text">Open (no check)</span>}</td>
+                <td className="num"><b>{c.members.total}</b><small className="block muted" title="email · code · seeded or older">{c.members.byEmail} email · {c.members.byCode} code · {c.members.other} other</small></td>
+                <td className="num">{c.members.newThisWeek}</td>
+                <td className="num"><b>{c.ordersThisMonth}</b><small className="block muted">{rupees(c.valueThisMonthPaise)}</small></td>
+                <td className="num">{c.onTimePct == null ? '—' : `${c.onTimePct}%`}</td>
+                <td className="num">{c.lastBiteThisMonth}</td>
+                <td>{RUN_STATE.filter(([k]) => c.runsToday[k]).map(([k, label]) => `${c.runsToday[k]} ${label}`).join(' · ') || <span className="muted">none</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted small">Counts only: no names, phones or emails. Tap a college to open its reports and controls.</p>
+    </section>
+  );
+}
+
 function OpsTab() {
   const toast = useToast();
   const qc = useQueryClient();

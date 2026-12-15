@@ -82,6 +82,9 @@ interface CampusCtx {
   hotCrates: string[]; coldBoxes: string[];
 }
 
+/** Seeded people joined well before the replayed history, so "new this week" counts only real sign-ups. */
+const SEEDED_JOIN = new Date(new SystemClock().now().getTime() - 45 * 86_400_000);
+
 async function insertStatic(db: Db, today: string) {
   await db.insert(s.pricingRules).values([
     { lane: 'L1', percentBp: 500, minFeePaise: 100, maxFeePaise: 500, smallItemPricePaise: 0, smallItemMinBasketPaise: 0, effectiveFrom: '2026-01-01' },
@@ -96,7 +99,7 @@ async function insertStatic(db: Db, today: string) {
   let campusNo = 0;
   for (const cs of CAMPUSES) {
     campusNo++;
-    const [campus] = await db.insert(s.campuses).values({ code: cs.code, joinCode: cs.joinCode, name: cs.name, city: cs.city, mode: cs.mode, language: cs.language }).returning();
+    const [campus] = await db.insert(s.campuses).values({ code: cs.code, joinCode: cs.joinCode ?? null, emailDomains: cs.emailDomains ?? [], name: cs.name, city: cs.city, mode: cs.mode, language: cs.language }).returning();
     await db.insert(s.laneSwitches).values((['L1', 'L2', 'L3'] as const).map((lane) => ({ campusId: campus.id, lane, enabled: cs.lanes[lane], changedBy: ops.id })));
     const blocks = await db.insert(s.campusBlocks).values(cs.blocks.map((b) => ({ campusId: campus.id, name: b.name, kind: b.kind, curfew: b.curfew ?? null }))).returning();
     const blockId = new Map(blocks.map((b) => [b.name, b.id]));
@@ -171,8 +174,8 @@ async function insertStatic(db: Db, today: string) {
       n++;
       const name = `${pick(female ? FIRST_NAMES_F : FIRST_NAMES_M)} ${pick(INITIALS.split(''))}`;
       const phone = `90000${campusNo}${String(n).padStart(4, '0')}`;
-      const womenOnlyAccess = !!points.get(point)!.womenOnly; // the warden's roster
-      const [u] = await db.insert(s.users).values({ phone, name, type, campusId: campus.id, defaultHandoverPointId: points.get(point)!.id, womenOnlyAccess }).returning();
+      // Seeded people count as members already; visitors did not say what they are.
+      const [u] = await db.insert(s.users).values({ phone, name, type: type === 'visitor' ? null : type, campusId: campus.id, defaultHandoverPointId: points.get(point)!.id, verifiedVia: 'seed', verifiedAt: SEEDED_JOIN, createdAt: SEEDED_JOIN }).returning();
       users.push({ id: u.id, name, phone, point, type, female });
     };
     for (const g of cs.people.students) for (let i = 0; i < g.count; i++) await addUser(g.point, 'student', !!points.get(g.point)!.womenOnly || (cs.code === 'TCE-PDK' && chance(0.3)));
@@ -182,7 +185,7 @@ async function insertStatic(db: Db, today: string) {
     let st = 0;
     for (const r of cs.staffRoles) {
       st++;
-      const [u] = await db.insert(s.users).values({ phone: `90001${campusNo}${String(st).padStart(4, '0')}`, name: r.name, type: 'staff', campusId: campus.id }).returning();
+      const [u] = await db.insert(s.users).values({ phone: `90001${campusNo}${String(st).padStart(4, '0')}`, name: r.name, type: 'staff', campusId: campus.id, verifiedVia: 'seed', verifiedAt: SEEDED_JOIN, createdAt: SEEDED_JOIN }).returning();
       await db.insert(s.staffRoles).values({
         userId: u.id, role: r.role, campusId: campus.id,
         kitchenId: r.kitchen ? kitchens.get(r.kitchen)!.id : null, handoverPointId: r.point ? points.get(r.point)!.id : null,

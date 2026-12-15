@@ -4,6 +4,7 @@ import type { Pool } from 'pg';
 import { createDb, createPool } from './db/client';
 import { CLOCK, DB, GATEWAY, SystemClock } from './common/tokens';
 import { gatewayFromEnv } from './common/gateway';
+import { EmailService } from './common/email';
 import { AuthGuard } from './common/auth';
 import { isDevelopment } from './common/env';
 import { AccountService } from './services/account.service';
@@ -32,7 +33,7 @@ const POOL = Symbol('POOL');
     { provide: DB, useFactory: (pool: Pool) => createDb(pool), inject: [POOL] },
     { provide: CLOCK, useClass: SystemClock },
     { provide: GATEWAY, useFactory: () => gatewayFromEnv() },
-    AuthGuard, NotifyService, CatalogService, PaymentsService, OrdersService, FulfilmentService, ShareService,
+    AuthGuard, EmailService, NotifyService, CatalogService, PaymentsService, OrdersService, FulfilmentService, ShareService,
     AccountService, AuthService, SchedulerService, AdminService,
   ],
 })

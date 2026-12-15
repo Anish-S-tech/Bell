@@ -14,17 +14,21 @@ export interface LoginResult {
 }
 
 export interface Me {
-  id: string; name: string; phone: string; type: 'student' | 'staff' | 'visitor';
+  /** Optional and self-declared; 'visitor' only on older accounts. */
+  id: string; name: string; phone: string; type: 'student' | 'staff' | 'visitor' | null;
+  roles: Role[];
   campus: { id: string; name: string } | null;
   pickupPoint: { id: string; name: string; lane: Lane } | null;
   creditBalancePaise: number;
-  /** Verified by the college as a resident of a women-only hostel. */
-  womenOnlyAccess: boolean;
+  /** How the user proved they belong to their college; email verification lasts until 30 June. */
+  verification: { via: 'email' | 'code' | 'seed' | 'ops' | null; email: string | null; at: string | null; until: string | null };
   /** False once the user has ordered: after that only the college can change it. */
   canChangeCampus: boolean;
 }
 
-export interface CampusListItem { id: string; code: string; name: string; city: string }
+/** joinWith: how a student proves they belong (college email, college code, or nothing yet). */
+export interface CampusListItem { id: string; code: string; name: string; city: string; emailDomains: string[]; joinWith: 'email' | 'code' | 'open' }
+export interface EmailCodeSent { sent: true; to: string; expiresInSeconds: number; devCode?: string }
 export interface PickupPoint {
   id: string; name: string; type: string; lane: Lane; block: string | null; hasFreezer: boolean; womenOnly: boolean;
   /** Hostel gate or curfew time ('HH:MM'), if the hostel has one. */
@@ -174,7 +178,19 @@ export interface Schedule {
   examOnly: boolean; womenOnly: boolean; capacity: number; active: boolean; menu: { id: string; name: string }[];
 }
 export type TickResult = Record<string, number>;
+/** Ops: one row per college. Counts and totals only. */
+export interface OpsCollege {
+  id: string; code: string; name: string; city: string; active: boolean;
+  joinWith: 'email' | 'code' | 'open'; emailDomains: string[];
+  members: { total: number; byEmail: number; byCode: number; other: number; newThisWeek: number };
+  ordersThisMonth: number; valueThisMonthPaise: number; lastBiteThisMonth: number;
+  onTimePct: number | null; runsToday: Record<string, number>;
+}
+export interface OpsOverview {
+  month: string; today: string;
+  totals: { colleges: number; members: number; newThisWeek: number; ordersThisMonth: number; valueThisMonthPaise: number; onTimePct: number | null };
+  colleges: OpsCollege[];
+}
 
 export interface KitchenMenuRow { runId: string; run: string; lockAt: string; status: RunStatus; menuItemId: string; item: string; kitchen: string; soldOut: boolean }
 export interface CancelResult { id: string; status: OrderStatus; refundPaise: number; creditReturnedPaise: number }
-export interface MemberResult { userId: string; name: string; campusId: string; womenOnlyAccess: boolean }

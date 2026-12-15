@@ -47,8 +47,14 @@ async function main() {
   const profile = await call('GET', `/campuses/${kit.id}`);
   check('campus profile lists lanes and pickup points', profile.lanes.length === 3 && profile.pickupPoints.length >= 5);
   const cauvery = profile.pickupPoints.find((p: any) => p.name === 'Cauvery Hostel desk');
-  const me = await call('PATCH', '/me', { token: a.token, body: { campusId: kit.id, joinCode: 'KAVERI26', defaultHandoverPointId: cauvery.id, type: 'staff' } });
-  check('user saves college and pickup point (staff can order too)', me.pickupPoint?.name === 'Cauvery Hostel desk', me);
+  // Kaveri joins by college email (seeded domain kaveri.test; the dev email code is 123456).
+  await call('PATCH', '/me', { token: a.token, body: { campusId: kit.id, defaultHandoverPointId: cauvery.id }, expect: 403 });
+  check('picking a college is not enough: it asks for the college email', true);
+  await call('POST', '/me/college/email', { token: a.token, body: { campusId: kit.id, email: `smoke${unique}@gmail.com`, consent: true }, expect: 400 });
+  check('an email outside the college domain is refused', true);
+  const sent = await call('POST', '/me/college/email', { token: a.token, body: { campusId: kit.id, email: `smoke${unique}@staff.kaveri.test`, consent: true } });
+  const me = await call('POST', '/me/college/verify', { token: a.token, body: { campusId: kit.id, email: `smoke${unique}@staff.kaveri.test`, code: sent.devCode, defaultHandoverPointId: cauvery.id, type: 'staff' } });
+  check('college email verified; college and pickup point saved (staff can order too)', me.pickupPoint?.name === 'Cauvery Hostel desk' && me.verification?.via === 'email', me);
 
   console.log('\n2. Browse tonight');
   const runs = await call('GET', `/campuses/${kit.id}/runs?lane=L2`);
@@ -89,7 +95,8 @@ async function main() {
   console.log('\n5. Bell Share group link');
   const link = await call('POST', '/share-links', { token: a.token, body: { runId: night.id, kitchenId: item('Kothu parotta').kitchenId, handoverPointId: cauvery.id } });
   const b = await login(`98765${unique}2`.slice(0, 10), 'Smoke Friend');
-  await call('PATCH', '/me', { token: b.token, body: { campusId: kit.id, joinCode: 'KAVERI26', defaultHandoverPointId: cauvery.id } });
+  await call('POST', '/me/college/email', { token: b.token, body: { campusId: kit.id, email: `friend${unique}@kaveri.test`, consent: true } });
+  await call('POST', '/me/college/verify', { token: b.token, body: { campusId: kit.id, email: `friend${unique}@kaveri.test`, code: '123456', defaultHandoverPointId: cauvery.id } });
   const fb = await call('POST', '/orders', { token: b.token, body: { runId: night.id, shareLinkCode: link.code, items: [{ menuItemId: item('Kothu parotta').id, quantity: 1 }] } });
   await call('POST', `/payments/mock/${fb.payment.providerOrderId}/succeed`, { body: { payerVpa: 'friend@oksbi' } });
   const view = await call('GET', `/share-links/${link.code}`, { token: b.token });

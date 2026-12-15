@@ -1,8 +1,8 @@
 import { NavLink, Outlet, useLocation, useNavigate, Link } from 'react-router-dom';
-import { Home, Search, Clock4, ReceiptText, UserRound, ShoppingBag, MapPin, ChevronDown, Briefcase } from 'lucide-react';
+import { Home, Search, Clock4, ReceiptText, UserRound, ShoppingBag, MapPin, ChevronDown, Briefcase, Cpu } from 'lucide-react';
 import { Logo } from './ui';
 import { ErrorBoundary, OfflineBanner } from './system';
-import { useAuth } from '../state/auth';
+import { OPS_HOME, useAuth } from '../state/auth';
 import { useCart } from '../state/cart';
 import { rupees } from '../lib/format';
 import { host } from '../integration/host';
@@ -22,6 +22,21 @@ const EMBED_TABS = [
   { to: '/account', label: 'Account' },
 ];
 const CART_BAR_ON = [/^\/$/, /^\/search/, /^\/run\//, /^\/g\//];
+/** Bell ops see only their dashboard and account: no ordering screens. */
+const OPS_TABS = [
+  { to: OPS_HOME, label: 'Ops', icon: Cpu, end: false },
+  { to: '/account', label: 'Account', icon: UserRound, end: false },
+];
+
+/** In place of the pickup point: ops are not tied to a college or a desk. */
+function OpsBadge() {
+  return (
+    <Link to={OPS_HOME} className="topbar-loc" aria-label="Bell Ops dashboard">
+      <Cpu size={18} className="brand" />
+      <span className="topbar-loc-text"><b>Bell Ops</b><small>All colleges</small></span>
+    </Link>
+  );
+}
 
 function PickupButton() {
   const { me } = useAuth();
@@ -46,6 +61,11 @@ function CartLink({ count }: { count: number }) {
 }
 
 export function AppShell() {
+  const { isOps } = useAuth();
+  return isOps ? <OpsShell /> : <CustomerShell />;
+}
+
+function CustomerShell() {
   const { isPartner } = useAuth();
   const cart = useCart();
   const loc = useLocation();
@@ -109,6 +129,31 @@ export function AppShell() {
           ))}
         </nav>
       )}
+    </div>
+  );
+}
+
+/** The ops version of the shell: dashboard and account only, no cart or pickup point. */
+function OpsShell() {
+  const loc = useLocation();
+  return (
+    <div className="shell">
+      <header className="topbar">
+        <div className="container topbar-inner">
+          <Link to={OPS_HOME} className="topbar-logo" aria-label="Bell Ops dashboard"><Logo /></Link>
+          <OpsBadge />
+          <nav className="topnav" aria-label="Main">
+            {OPS_TABS.map((t) => <NavLink key={t.to} to={t.to} className="topnav-link"><t.icon size={18} />{t.label}</NavLink>)}
+          </nav>
+        </div>
+      </header>
+      <OfflineBanner />
+      <main className="main">
+        <ErrorBoundary key={loc.pathname}><Outlet /></ErrorBoundary>
+      </main>
+      <nav className="bottomnav" aria-label="Main">
+        {OPS_TABS.map((t) => <NavLink key={t.to} to={t.to} className="bottomnav-link"><t.icon size={22} /><span>{t.label}</span></NavLink>)}
+      </nav>
     </div>
   );
 }

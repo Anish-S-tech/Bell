@@ -13,7 +13,8 @@ import { recordScan } from '../common/ledger';
 import { NotifyService } from './notify.service';
 import { PaymentsService } from './payments.service';
 import { SchedulerService } from './scheduler.service';
-import { runSummary } from './ledger-queries';
+import { opsCollegesOverview, runSummary } from './ledger-queries';
+import { istDate } from '../domain/time';
 
 type Lane = 'L1' | 'L2' | 'L3';
 
@@ -30,23 +31,22 @@ export class AdminService {
   }
 
   /**
-   * SEC-04: the college verifies who lives in a women-only hostel, and only ops moves a user
-   * to another college. Users are found by phone, the number the warden has on the roster.
+   * SEC-04: only ops moves a user to another college (a support case, e.g. a student whose
+   * college email is not working yet). Users are found by phone. Audited.
    */
-  async updateMember(p: Principal, campusId: string, input: { phone: string; womenOnlyAccess?: boolean; moveHere?: boolean }) {
+  async updateMember(p: Principal, campusId: string, input: { phone: string; moveHere: true }) {
     assertCampusAdmin(p, campusId);
-    if (input.moveHere && !isOps(p)) throw forbidden('Only Bell ops can move a user to another college');
+    if (!isOps(p)) throw forbidden('Only Bell ops can move a user to another college');
     return this.db.transaction(async (tx) => {
       const [before] = await tx.select().from(users).where(eq(users.phone, input.phone));
       if (!before) throw notFound('User');
-      if (before.campusId !== campusId && !input.moveHere) throw notFound('User');
+      if (before.campusId === campusId) return { userId: before.id, name: before.name, campusId };
       const [after] = await tx.update(users).set({
-        ...(input.womenOnlyAccess !== undefined ? { womenOnlyAccess: input.womenOnlyAccess } : {}),
-        ...(input.moveHere && before.campusId !== campusId ? { campusId, defaultHandoverPointId: null } : {}),
+        campusId, defaultHandoverPointId: null, verifiedVia: 'ops', verifiedAt: this.clock.now(), verifiedUntil: null, email: null,
       }).where(eq(users.id, before.id)).returning();
       await this.audit(tx, p, 'update', 'user_access', before.id,
-        { campusId: before.campusId, womenOnlyAccess: before.womenOnlyAccess }, { campusId: after.campusId, womenOnlyAccess: after.womenOnlyAccess });
-      return { userId: after.id, name: after.name, campusId: after.campusId, womenOnlyAccess: after.womenOnlyAccess };
+        { campusId: before.campusId, verifiedVia: before.verifiedVia }, { campusId: after.campusId, verifiedVia: after.verifiedVia });
+      return { userId: after.id, name: after.name, campusId: after.campusId };
     });
   }
 
@@ -55,7 +55,7 @@ export class AdminService {
     assertCampusAdmin(p, campusId);
     const c = await this.db.query.campuses.findFirst({ where: eq(campuses.id, campusId) });
     if (!c) throw notFound('College');
-    return { campusId, joinCode: c.joinCode };
+    return { campusId, joinCode: c.joinCode, emailDomains: c.emailDomains };
   }
 
   /** New college code (e.g. after it leaked). Students who already joined stay joined. */
@@ -226,6 +226,13 @@ export class AdminService {
       await this.audit(tx, p, 'cancel', 'run', runId, { status: run.status }, { status: 'cancelled', reason });
       return { cancelled: true, refundedOrders: affected.length };
     });
+  }
+
+  /** Ops overview of every college (IST month and day from the business clock). Counts only. */
+  async opsColleges() {
+    const now = this.clock.now();
+    const today = istDate(now);
+    return opsCollegesOverview(this.db, today.slice(0, 7), today, new Date(now.getTime() - 7 * 86_400_000));
   }
 
   /** Ops tool: run the scheduler now instead of waiting for the next tick. */

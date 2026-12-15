@@ -73,7 +73,9 @@ export const api = {
   lastBite: (pointId: string) => get<T.LastBiteListing[]>(`/pickup-points/${pointId}/last-bite`),
 
   me: () => get<T.Me>('/me'),
-  updateMe: (b: Partial<{ name: string; type: T.Me['type']; campusId: string; joinCode: string; defaultHandoverPointId: string }>) => patch<T.Me>('/me', b),
+  updateMe: (b: Partial<{ name: string; type: 'student' | 'staff' | null; campusId: string; joinCode: string; defaultHandoverPointId: string }>) => patch<T.Me>('/me', b),
+  sendCollegeEmail: (b: { campusId: string; email: string; consent: boolean }) => post<T.EmailCodeSent>('/me/college/email', b),
+  verifyCollegeEmail: (b: { campusId: string; email: string; code: string; defaultHandoverPointId?: string; name?: string; type?: 'student' | 'staff' | null }) => post<T.Me>('/me/college/verify', b),
   credits: () => get<T.Credits>('/me/credits'),
   savings: () => get<T.Savings>('/me/savings'),
   notifications: () => get<T.Notification[]>('/me/notifications'),
@@ -119,9 +121,9 @@ export const api = {
   payouts: (campusId: string, month: string) => get<T.PayoutRow[]>(`/reports/campuses/${campusId}/attendant-payouts${q({ month })}`),
   traceBag: (code: string) => get<T.BagTrace>(`/reports/bags/${enc(code)}`),
   tick: () => post<T.TickResult>('/ops/tick'),
-  joinCode: (campusId: string) => get<{ campusId: string; joinCode: string | null }>(`/admin/campuses/${campusId}/join-code`),
+  opsColleges: () => get<T.OpsOverview>('/ops/colleges'),
+  joinCode: (campusId: string) => get<{ campusId: string; joinCode: string | null; emailDomains: string[] }>(`/admin/campuses/${campusId}/join-code`),
   rotateJoinCode: (campusId: string) => post<{ campusId: string; joinCode: string }>(`/admin/campuses/${campusId}/join-code/rotate`),
-  updateMember: (campusId: string, b: { phone: string; womenOnlyAccess: boolean }) => patch<T.MemberResult>(`/admin/campuses/${campusId}/members`, b),
 };
 
 /** Friendly copy for the API's stable error codes. */
@@ -143,7 +145,6 @@ const FRIENDLY: Record<string, string> = {
   otp_expired: 'That code has expired. Request a new one.',
   instamart_lane: 'Instamart add-ons ride night runs only.',
   kitchen_too_far: 'That kitchen is too far for this run.',
-  women_only: "This is for the women's hostel's verified residents. Ask your warden to add your number.",
   campus_locked: 'Your college is set. Ask your college to move your account.',
   sold_out: 'A dish in your cart just sold out. Remove it to continue.',
   kitchen_closed: 'That kitchen is closed when this run is cooked. Pick another run or kitchen.',

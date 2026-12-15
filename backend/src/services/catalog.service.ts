@@ -26,9 +26,14 @@ export const LANE_POINT_TYPES: Record<Lane, string[]> = {
 export class CatalogService {
   constructor(@Inject(DB) private db: Db, @Inject(CLOCK) private clock: Clock) {}
 
-  listCampuses() {
-    return this.db.select({ id: campuses.id, code: campuses.code, name: campuses.name, city: campuses.city })
+  /**
+   * Colleges that have joined Bell, and how a student proves they belong: college email
+   * (the domains are shown as a hint), the college code, or nothing yet (open).
+   */
+  async listCampuses() {
+    const rows = await this.db.select({ id: campuses.id, code: campuses.code, name: campuses.name, city: campuses.city, emailDomains: campuses.emailDomains, joinCode: campuses.joinCode })
       .from(campuses).where(eq(campuses.active, true)).orderBy(campuses.name);
+    return rows.map(({ joinCode, ...c }) => ({ ...c, joinWith: c.emailDomains.length ? 'email' as const : joinCode ? 'code' as const : 'open' as const }));
   }
 
   /** What a user sees after choosing a college: lanes, pickup points and kitchens. */

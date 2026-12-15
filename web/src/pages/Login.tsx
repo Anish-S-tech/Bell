@@ -7,6 +7,7 @@ import { api } from '../lib/api';
 import { img } from '../lib/images';
 import { useAuth } from '../state/auth';
 import { useToast } from '../state/toast';
+import { OPS_HOME } from '../state/auth';
 
 const COLLAGE = ['masala-dosa', 'biryani', 'filter-coffee', 'kothu-parotta', 'kulfi', 'samosa', 'chicken-65', 'lassi', 'idli'];
 const DEMO = [
@@ -53,7 +54,7 @@ export default function Login() {
     try {
       const r = await api.verifyOtp(p, c);
       signIn(r);
-      nav(r.needsLocation ? '/welcome' : '/', { replace: true });
+      nav(r.user.roles.includes('ops_admin') ? OPS_HOME : r.needsLocation ? '/welcome' : '/', { replace: true });
     } catch (e) { toast.error(e); setDigits(Array(6).fill('')); boxes.current[0]?.focus(); } finally { setBusy(false); }
   };
 
@@ -114,8 +115,8 @@ export default function Login() {
               <div className="demo-list">
                 {DEMO.map(([p, l]) => <button type="button" key={p} disabled={busy} onClick={() => quick(p)}><b>{l}</b><span>{p}</span></button>)}
               </div>
-              <p className="demo-title">Demo college codes <span>(new sign-ups need one)</span></p>
-              <p className="small muted">Kaveri Institute: <b className="mono">KAVERI26</b> · Thenmozhi College: <b className="mono">THENMOZHI26</b></p>
+              <p className="demo-title">Joining a college <span>(new sign-ups)</span></p>
+              <p className="small muted">Kaveri Institute: any email at <b className="mono">@kaveri.test</b>, email code <b className="mono">123456</b> · Thenmozhi College: college code <b className="mono">THENMOZHI26</b></p>
             </div>
           </form>
         ) : (

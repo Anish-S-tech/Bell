@@ -14,8 +14,9 @@ import { host, setThemePref, type ThemePref } from '../integration/host';
 import { Sun, Moon, MonitorSmartphone } from 'lucide-react';
 
 export default function Account() {
-  const { me, roles, isPartner, signOut } = useAuth();
-  const savings = useQuery({ queryKey: ['savings'], queryFn: api.savings });
+  const { me, roles, isPartner, isOps, signOut } = useAuth();
+  // Bell ops never order, so no savings, orders, credit or pickup point for them.
+  const savings = useQuery({ queryKey: ['savings'], queryFn: api.savings, enabled: !isOps });
   const nav = useNavigate();
   const qc = useQueryClient();
   const toast = useToast();
@@ -32,7 +33,10 @@ export default function Account() {
     try { qc.setQueryData(['me'], await api.updateMe({ name: name.trim() })); setEdit(false); toast.ok('Name updated'); } catch (e) { toast.error(e); } finally { setBusy(false); }
   };
   const s = savings.data;
-  const rows = [
+  const rows = isOps ? [
+    { to: '/partner?tab=ops', icon: Briefcase, label: 'Ops dashboard', sub: 'Every college on Bell' },
+    { to: '/about', icon: Info, label: 'About and photo credits', sub: 'How Bell works' },
+  ] : [
     { to: '/orders', icon: ReceiptText, label: 'Your orders', sub: 'Track, collect and see receipts' },
     { to: '/location', icon: MapPin, label: 'Pickup point', sub: me?.pickupPoint?.name ?? 'Not set' },
     { to: '/account/credits', icon: Wallet, label: 'Bell credit', sub: `Balance ${rupees(me?.creditBalancePaise)}` },
@@ -48,16 +52,16 @@ export default function Account() {
         <div className="profile-avatar">{initials(me?.name ?? '')}</div>
         <div className="grow">
           <h1>{me?.name ?? ' '} <button className="icon-btn" aria-label="Edit name" onClick={() => { setName(me?.name ?? ''); setEdit(true); }}><Pencil size={16} /></button></h1>
-          <p>+91 {me?.phone} · {me ? titleCase(me.type) : ''}</p>
-          <p className="muted small">{me?.campus?.name}</p>
+          <p>+91 {me?.phone}{me?.type ? ` · ${titleCase(me.type)}` : ''}</p>
+          <p className="muted small">{me?.campus?.name}{me?.verification.via === 'email' ? ' · verified college email' : ''}</p>
         </div>
       </section>
 
-      <section className="stats">
+      {!isOps && <section className="stats">
         <div className="stat stat-green"><PiggyBank size={22} /><b>{s ? rupees(s.thisMonth.savedPaise) : '—'}</b><small>saved this month</small></div>
         <div className="stat"><ReceiptText size={22} /><b>{s ? s.allTime.orders : '—'}</b><small>orders so far</small></div>
         <div className="stat stat-orange"><Wallet size={22} /><b>{rupees(me?.creditBalancePaise)}</b><small>Bell credit</small></div>
-      </section>
+      </section>}
       {s && s.allTime.onDemandFeesPaise > 0 && <p className="muted small center">You paid {rupees(s.allTime.feesPaidPaise)} in fees, against {rupees(s.allTime.onDemandFeesPaise)} for on-demand delivery.</p>}
 
       <nav className="card menu-list">

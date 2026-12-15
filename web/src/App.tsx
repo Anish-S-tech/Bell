@@ -2,7 +2,7 @@ import { lazy, Suspense, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation, Link } from 'react-router-dom';
 import { AppShell } from './components/layout';
 import { Empty, Spinner } from './components/ui';
-import { useAuth } from './state/auth';
+import { OPS_HOME, useAuth } from './state/auth';
 import { img } from './lib/images';
 import Login from './pages/Login';
 import Home from './pages/Home';
@@ -24,12 +24,19 @@ const AboutPage = lazy(() => import('./pages/Account').then((m) => ({ default: m
 
 const Loading = () => <div className="page-loading"><Spinner /></div>;
 
-/** Signed in, and has a college and pickup point (except on screens that don't need one). */
+/**
+ * Signed in, and has a college and pickup point (except on screens that don't need one).
+ * Bell ops never order and need no college: they only see their dashboard and account.
+ */
 function Guard({ children }: { children: ReactNode }) {
   const { token, me, meLoading } = useAuth();
   const loc = useLocation();
   if (!token) return <Navigate to="/login" replace state={{ from: loc.pathname }} />;
   if (meLoading || !me) return <Loading />;
+  if (me.roles.includes('ops_admin')) {
+    const opsPage = ['/partner', '/account', '/about'].some((p) => loc.pathname.startsWith(p));
+    return opsPage ? <>{children}</> : <Navigate to={OPS_HOME} replace />;
+  }
   const free = ['/welcome', '/location', '/partner', '/account', '/about'].some((p) => loc.pathname.startsWith(p));
   if (!free && (!me.campus || !me.pickupPoint)) return <Navigate to="/welcome" replace />;
   return <>{children}</>;

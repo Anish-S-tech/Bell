@@ -23,7 +23,10 @@ export interface ScheduleSeed {
 export interface CampusSeed {
   code: string; name: string; city: string; mode: 'A' | 'B' | 'C' | 'D' | 'E'; language: string;
   /** Demo college code students enter to join (shown on the login page's demo panel). */
-  joinCode: string;
+  /** Backup college code, for a college whose students have no college email. */
+  joinCode?: string;
+  /** College email domains; when set, students join by verifying an address there. */
+  emailDomains?: string[];
   lanes: Record<Lane, boolean>;
   blocks: { name: string; kind: 'hostel_men' | 'hostel_women' | 'academic' | 'staff' | 'gate' | 'canteen'; curfew?: string }[];
   kitchens: KitchenSeed[];
@@ -42,7 +45,7 @@ const MON_FRI = [1, 2, 3, 4, 5];
 
 export const CAMPUSES: CampusSeed[] = [
   {
-    code: 'KIT-CHN', joinCode: 'KAVERI26', name: 'Kaveri Institute of Technology', city: 'Chennai', mode: 'D', language: 'English',
+    code: 'KIT-CHN', emailDomains: ['kaveri.test', 'staff.kaveri.test'], name: 'Kaveri Institute of Technology', city: 'Chennai', mode: 'D', language: 'English',
     lanes: { L1: true, L2: true, L3: true },
     blocks: [
       { name: 'Cauvery Hostel', kind: 'hostel_men' },
