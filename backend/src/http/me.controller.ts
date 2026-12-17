@@ -30,10 +30,27 @@ export class MeController {
   @Patch('me')
   update(@Me() p: Principal, @Body() body: unknown) {
     const b = parse(z.object({
-      name: z.string().min(1).max(60).optional(), type: z.enum(['student', 'staff', 'visitor']).optional(),
+      name: z.string().min(1).max(60).optional(), type: z.enum(['student', 'staff']).nullable().optional(),
       campusId: zUuid.optional(), joinCode: z.string().max(40).optional(), defaultHandoverPointId: zUuid.optional(), pushToken: z.string().max(500).optional(),
     }), body);
     return this.account.update(p.id, b);
+  }
+
+  /** Joining a college by its email: send a 6-digit code to the college address. */
+  @Post('me/college/email')
+  sendCollegeEmail(@Me() p: Principal, @Body() body: unknown) {
+    const b = parse(z.object({ campusId: zUuid, email: z.string().min(3).max(254), consent: z.boolean() }), body);
+    return this.account.sendCollegeEmail(p.id, b);
+  }
+
+  /** Check the emailed code; the user then belongs to that college until 30 June. */
+  @Post('me/college/verify')
+  verifyCollegeEmail(@Me() p: Principal, @Body() body: unknown) {
+    const b = parse(z.object({
+      campusId: zUuid, email: z.string().min(3).max(254), code: z.string().regex(/^\s*\d{6}\s*$/, 'Enter the 6-digit code'),
+      defaultHandoverPointId: zUuid.optional(), name: z.string().min(1).max(60).optional(), type: z.enum(['student', 'staff']).nullable().optional(),
+    }), body);
+    return this.account.verifyCollegeEmail(p.id, b);
   }
 
   @Get('me/credits') credits(@Me() p: Principal) { return this.account.credits(p.id); }

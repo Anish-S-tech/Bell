@@ -4,6 +4,8 @@ import { api, getToken, onTokenChange, setToken } from '../lib/api';
 import type { LoginResult, Me, Role } from '../lib/types';
 
 const ROLES_KEY = 'bell.roles';
+/** Where Bell ops land: their dashboard, never the customer sign-up. */
+export const OPS_HOME = '/partner?tab=ops';
 const readRoles = (): Role[] => { try { return JSON.parse(localStorage.getItem(ROLES_KEY) ?? '[]'); } catch { return []; } };
 const writeRoles = (r: Role[]) => { try { localStorage.setItem(ROLES_KEY, JSON.stringify(r)); } catch { /* ignore */ } };
 
@@ -18,6 +20,8 @@ interface AuthState {
   signOut: () => void;
   hasRole: (...r: Role[]) => boolean;
   isPartner: boolean;
+  /** Bell's own operations team: manages every college, never orders, never sees sign-up. */
+  isOps: boolean;
 }
 const Ctx = createContext<AuthState | null>(null);
 
@@ -33,6 +37,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }), [qc]);
 
   const meQuery = useQuery({ queryKey: ['me'], queryFn: api.me, enabled: !!token, staleTime: 60_000 });
+  // The server's list of roles wins over the copy saved at login (roles can change).
+  const serverRoles = meQuery.data?.roles;
+  useEffect(() => {
+    if (serverRoles && JSON.stringify(serverRoles) !== JSON.stringify(roles)) { setRoles(serverRoles); writeRoles(serverRoles); }
+  }, [serverRoles]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const signIn = useCallback((r: LoginResult) => {
     qc.clear();
@@ -50,6 +59,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AuthState>(() => ({
     token, roles, me: meQuery.data, meLoading: meQuery.isLoading, signIn, adoptToken, signOut, hasRole, isPartner: roles.length > 0,
+    isOps: roles.includes('ops_admin'),
   }), [token, roles, meQuery.data, meQuery.isLoading, signIn, adoptToken, signOut, hasRole]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

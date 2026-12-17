@@ -159,10 +159,10 @@ export default function Run() {
       <Sheet open={pickOpen} onClose={() => setPickOpen(false)} title="Collect at">
         <div className="choice-list">
           {points.map((p) => (
-            <button key={p.id} className={`choice ${p.id === pointId ? 'on' : ''}`} disabled={!!(cartKitchen && p.kitchenId && p.kitchenId !== cartKitchen) || (p.womenOnly && !me?.womenOnlyAccess)}
+            <button key={p.id} className={`choice ${p.id === pointId ? 'on' : ''}`} disabled={!!(cartKitchen && p.kitchenId && p.kitchenId !== cartKitchen)}
               onClick={() => { setChosen(p.id); if (sameRun) cart.setPoint(p.id); setPickOpen(false); }}>
               <span className="choice-icon"><MapPin size={18} /></span>
-              <span className="grow"><b>{p.name}</b><small>{[p.kitchenId && `Only ${kitchenName(p.kitchenId) ?? 'its own kitchen'}'s food`, p.womenOnly && (me?.womenOnlyAccess ? 'Women only' : 'Verified residents only'), p.hasFreezer && 'Has freezer'].filter(Boolean).join(' · ') || ' '}</small></span>
+              <span className="grow"><b>{p.name}</b><small>{[p.kitchenId && `Only ${kitchenName(p.kitchenId) ?? 'its own kitchen'}'s food`, p.womenOnly && "Women's hostel · collect from the warden", p.hasFreezer && 'Has freezer'].filter(Boolean).join(' · ') || ' '}</small></span>
               {p.id === pointId && <Check size={18} className="brand" />}
             </button>
           ))}

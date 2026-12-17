@@ -9,7 +9,7 @@
  * Tests tagged [SEC-xx] guard the fixes for findings from the December 2026 audit.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { call, CHN_CODE, login, newStudent, PDK_CODE, today, world } from './support';
+import { call, CHN_DOMAIN, DEV_EMAIL_CODE, joinByEmail, login, newStudent, PDK_CODE, today, world } from './support';
 
 let w: Awaited<ReturnType<typeof world>>;
 const S: Record<string, any> = {};
@@ -372,49 +372,36 @@ describe('campus and hostel membership (SEC-04)', () => {
     expect((await call('PATCH', '/me', { token: s.token, body: { campusId: w.chn.id, defaultHandoverPointId: w.points.vaigai.id } })).status).toBe(200);
   });
 
-  it("[SEC-04] a user not verified as a women's-hostel resident cannot choose the women-only desk", async () => {
-    const s = await newStudent(w, 'Unverified Resident');
+  it("any verified user can choose the women's hostel desk (the warden guards the entrance; bags need their code)", async () => {
+    const s = await newStudent(w, 'Any Student');
     const r = await call('PATCH', '/me', { token: s.token, body: { defaultHandoverPointId: w.points.warden.id } });
-    expect(r.status).toBe(403);
-    expect(r.body.code).toBe('women_only');
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.pickupPoint.id).toBe(w.points.warden.id);
+    expect(r.body).not.toHaveProperty('womenOnlyAccess');
   });
 
-  it("[SEC-04] an unverified user cannot order on the women's run or to the women-only desk", async () => {
-    const s = await newStudent(w, 'Unverified Orderer');
+  it("any verified user can quote the women's run and the women's desk (no resident list)", async () => {
+    const s = await newStudent(w, 'Open Orderer');
     const runs = (await call('GET', `/campuses/${w.chn.id}/runs`)).body as any[];
     const womens = runs.find((r) => r.womenOnly);
     expect(womens).toBeTruthy();
     const detail = (await call('GET', `/runs/${womens.id}`)).body;
-    const m = detail.menu.find((x: any) => x.kitchenName === 'Bowl Theory Kitchen') ?? detail.menu[0];
+    const m = detail.menu.find((x: any) => x.kitchenName === 'Bowl Theory Kitchen' && !x.unavailable) ?? detail.menu[0];
     const r = await call('POST', '/orders/quote', { token: s.token, body: { runId: womens.id, handoverPointId: w.points.warden.id, items: [{ menuItemId: m.menuItemId ?? m.id, quantity: 2 }] } });
-    // Outside its ordering window the run answers run_closed before the residency check.
-    expect(['women_only', 'run_closed']).toContain(r.body.code);
+    expect(r.body.code).not.toBe('women_only');
+    if (womens.canOrder) expect(r.status, JSON.stringify(r.body)).toBe(201);
     if (w.nightRun) {
       const it = w.item(w.dishName!);
       const q = await call('POST', '/orders/quote', { token: s.token, body: { runId: w.nightRun.id, handoverPointId: w.points.warden.id, items: [{ menuItemId: it.menuItemId ?? it.id, quantity: 2 }] } });
-      expect(q.body.code).toBe('women_only');
+      // Not refused for who the student is; only a run arriving after the gate closes is refused.
+      if (q.status !== 201) expect(q.body.code, JSON.stringify(q.body)).toBe('after_curfew');
     }
   });
 
-  it('[SEC-04] the college verifies a resident, who can then choose the women-only desk', async () => {
-    const s = await newStudent(w, 'New Resident');
-    const grant = await call('PATCH', `/admin/campuses/${w.chn.id}/members`, { token: S.chnAdmin.token, body: { phone: s.user.phone, womenOnlyAccess: true } });
-    expect(grant.status, JSON.stringify(grant.body)).toBe(200);
-    expect(grant.body.womenOnlyAccess).toBe(true);
-    expect((await call('PATCH', '/me', { token: s.token, body: { defaultHandoverPointId: w.points.warden.id } })).status).toBe(200);
-    // Removing access works too.
-    const revoke = await call('PATCH', `/admin/campuses/${w.chn.id}/members`, { token: S.chnAdmin.token, body: { phone: s.user.phone, womenOnlyAccess: false } });
-    expect(revoke.body.womenOnlyAccess).toBe(false);
-  });
-
-  it("[SEC-04] another college's admin, or a student, cannot grant access", async () => {
-    const s = await newStudent(w, 'Not Theirs');
-    const other = await call('PATCH', `/admin/campuses/${w.pdk.id}/members`, { token: S.pdkAdmin.token, body: { phone: s.user.phone, womenOnlyAccess: true } });
-    expect(other.status).toBe(404);
-    const viaChennai = await call('PATCH', `/admin/campuses/${w.chn.id}/members`, { token: S.pdkAdmin.token, body: { phone: s.user.phone, womenOnlyAccess: true } });
-    expect(viaChennai.status).toBe(403);
-    const self = await call('PATCH', `/admin/campuses/${w.chn.id}/members`, { token: s.token, body: { phone: s.user.phone, womenOnlyAccess: true } });
-    expect(self.status).toBe(403);
+  it("the women's resident list is gone: a college admin cannot add residents", async () => {
+    const s = await newStudent(w, 'Not A List');
+    const r = await call('PATCH', `/admin/campuses/${w.chn.id}/members`, { token: S.chnAdmin.token, body: { phone: s.user.phone, womenOnlyAccess: true } });
+    expect(r.status).toBe(400);
   });
 
   it('[SEC-04] only ops can move a user to another college', async () => {
@@ -424,6 +411,7 @@ describe('campus and hostel membership (SEC-04)', () => {
     const byOps = await call('PATCH', `/admin/campuses/${w.pdk.id}/members`, { token: S.ops.token, body: { phone: s.user.phone, moveHere: true } });
     expect(byOps.status).toBe(200);
     expect(byOps.body.campusId).toBe(w.pdk.id);
+    expect((await call('GET', '/me', { token: s.token })).body.verification.via).toBe('ops');
   });
 
   it('a pickup point from another college is refused', async () => {
@@ -435,31 +423,209 @@ describe('campus and hostel membership (SEC-04)', () => {
 
 // ---------------------------------------------------------------- Agreed changes, 13 Dec 2026
 
-describe('college code (who can join a campus)', () => {
-  it('a new user needs the college code to join; a wrong or missing code is refused', async () => {
-    const s = await login(`97${String(Date.now()).slice(-5)}${String(Math.floor(Math.random() * 1000)).padStart(3, '0')}`, 'Code Tester');
-    const body = { campusId: w.chn.id, defaultHandoverPointId: w.points.cauvery.id };
+describe('Bell ops skip customer sign-up', () => {
+  it('ops log in straight to their dashboard: no college or pickup point asked', async () => {
+    const otp = await call('POST', '/auth/otp/request', { body: { phone: '9000099999' } });
+    const r = await call('POST', '/auth/otp/verify', { body: { phone: '9000099999', code: otp.body.devCode } });
+    expect(r.status).toBe(201);
+    expect(r.body.user.roles).toContain('ops_admin');
+    expect(r.body.user.campusId).toBeNull();
+    expect(r.body.needsLocation).toBe(false);
+  });
+
+  it('GET /me lists roles, so the app can route by role', async () => {
+    expect((await call('GET', '/me', { token: S.ops.token })).body.roles).toContain('ops_admin');
+    expect((await call('GET', '/me', { token: S.chnAdmin.token })).body.roles).toEqual(expect.arrayContaining(['campus_admin']));
+    expect((await call('GET', '/me', { token: S.student.token })).body.roles).toEqual([]);
+  });
+
+  it('customers without a pickup point are still sent to sign-up', async () => {
+    const s = await login(`97${String(Date.now()).slice(-5)}${String(Math.floor(Math.random() * 1000)).padStart(3, '0')}`, 'Brand New');
+    expect((s as any).needsLocation).toBe(true);
+  });
+});
+
+describe('Ops: every college on one page', () => {
+  const overview = async () => (await call('GET', '/ops/colleges', { token: S.ops.token })).body;
+  const row = (o: any, id: string) => o.colleges.find((c: any) => c.id === id);
+
+  it('only ops can see it', async () => {
+    expect((await call('GET', '/ops/colleges', { token: S.ops.token })).status).toBe(200);
+    for (const who of ['chnAdmin', 'pdkAdmin', 'chnKitchen', 'student'] as const) {
+      expect((await call('GET', '/ops/colleges', { token: S[who].token })).status, who).toBe(403);
+    }
+    expect((await call('GET', '/ops/colleges')).status).toBe(401);
+  });
+
+  it('lists every college with how students join, and totals that add up', async () => {
+    const o = await overview();
+    const chn = row(o, w.chn.id); const pdk = row(o, w.pdk.id);
+    expect(chn.joinWith).toBe('email');
+    expect(chn.emailDomains).toContain(CHN_DOMAIN);
+    expect(pdk.joinWith).toBe('code');
+    expect(JSON.stringify(o)).not.toContain(PDK_CODE);
+    expect(o.totals.members).toBe(o.colleges.reduce((a: number, c: any) => a + c.members.total, 0));
+    expect(o.totals.ordersThisMonth).toBe(o.colleges.reduce((a: number, c: any) => a + c.ordersThisMonth, 0));
+    expect(chn.members.total).toBe(chn.members.byEmail + chn.members.byCode + chn.members.other);
+    expect(chn.ordersThisMonth).toBeGreaterThan(0);
+    expect(typeof chn.runsToday).toBe('object');
+  });
+
+  it('a new email sign-up counts as a member, new this week; staff accounts are not members', async () => {
+    const before = row(await overview(), w.chn.id).members;
+    const s = await newStudent(w, 'Overview Joiner');
+    const after = row(await overview(), w.chn.id).members;
+    expect(after.total).toBe(before.total + 1);
+    expect(after.byEmail).toBe(before.byEmail + 1);
+    expect(after.newThisWeek).toBe(before.newThisWeek + 1);
+    // Counts only: nothing that identifies a person.
+    const body = JSON.stringify(await overview());
+    expect(body).not.toContain(s.user.phone);
+    expect(body).not.toContain(`t${s.user.phone}@`);
+    expect(body).not.toContain('Overview Joiner');
+  });
+
+  it('a paid order counts towards the college this month', async () => {
+    needsOpenNightRun();
+    const before = row(await overview(), w.chn.id).ordersThisMonth;
+    const s = await newStudent(w, 'Overview Buyer');
+    const it = w.item(w.dishName!);
+    const o = await call('POST', '/orders', { token: s.token, body: { runId: w.nightRun.id, items: [{ menuItemId: it.menuItemId ?? it.id, quantity: 2 }] } });
+    expect(o.status, JSON.stringify(o.body)).toBe(201);
+    expect(row(await overview(), w.chn.id).ordersThisMonth).toBe(before);
+    await call('POST', `/payments/mock/${o.body.payment.providerOrderId}/succeed`, { body: {} });
+    expect(row(await overview(), w.chn.id).ordersThisMonth).toBe(before + 1);
+  });
+});
+
+describe('joining a college: college email, college code as backup', () => {
+  const fresh = (name: string) => login(`97${String(Date.now()).slice(-5)}${String(Math.floor(Math.random() * 1000)).padStart(3, '0')}`, name);
+
+  it('the college list says how each college is joined, and never shows a college code', async () => {
+    const list = (await call('GET', '/campuses')).body as any[];
+    const chn = list.find((c) => c.id === w.chn.id);
+    const pdk = list.find((c) => c.id === w.pdk.id);
+    expect(chn.joinWith).toBe('email');
+    expect(chn.emailDomains).toContain(CHN_DOMAIN);
+    expect(pdk.joinWith).toBe('code');
+    expect(JSON.stringify(list)).not.toContain(PDK_CODE);
+    expect(JSON.stringify((await call('GET', `/campuses/${w.pdk.id}`)).body)).not.toContain(PDK_CODE);
+  });
+
+  it('an email college cannot be joined by picking it or with a code', async () => {
+    const s = await fresh('Picker');
+    const r = await call('PATCH', '/me', { token: s.token, body: { campusId: w.chn.id, joinCode: 'ANYTHING', defaultHandoverPointId: w.points.cauvery.id } });
+    expect(r.status).toBe(403);
+    expect(r.body.code).toBe('verify_email');
+    expect(r.body.message).toContain(`@${CHN_DOMAIN}`);
+  });
+
+  it('only an address at the college domain is accepted, matched exactly', async () => {
+    const s = await fresh('Domain Tester');
+    for (const email of ['me@gmail.com', `me@evil.${CHN_DOMAIN}`, `me@${CHN_DOMAIN}.evil.com`, `me@x${CHN_DOMAIN}`]) {
+      const r = await call('POST', '/me/college/email', { token: s.token, body: { campusId: w.chn.id, email, consent: true } });
+      expect(r.status, email).toBe(400);
+      expect(r.body.code, email).toBe('wrong_email_domain');
+    }
+    // A listed sub-domain (staff) is fine; case and spaces do not matter.
+    const ok = await call('POST', '/me/college/email', { token: s.token, body: { campusId: w.chn.id, email: `  Prof.${s.user.phone}@STAFF.${CHN_DOMAIN} `, consent: true } });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(201);
+    expect(ok.body.to).toMatch(/^p\*\*\*@staff\./);
+  });
+
+  it('consent is required; a college without email domains joins by code instead', async () => {
+    const s = await fresh('Consent Tester');
+    const r = await call('POST', '/me/college/email', { token: s.token, body: { campusId: w.chn.id, email: `c${s.user.phone}@${CHN_DOMAIN}`, consent: false } });
+    expect(r.body.code).toBe('consent_needed');
+    const pdk = await call('POST', '/me/college/email', { token: s.token, body: { campusId: w.pdk.id, email: `c${s.user.phone}@${CHN_DOMAIN}`, consent: true } });
+    expect(pdk.body.code).toBe('no_email_domain');
+  });
+
+  it('a wrong code is refused; the right code joins the college until 30 June', async () => {
+    const s = await fresh('Email Joiner');
+    const email = `j${s.user.phone}@${CHN_DOMAIN}`;
+    expect((await call('POST', '/me/college/email', { token: s.token, body: { campusId: w.chn.id, email, consent: true } })).status).toBe(201);
+    const wrong = await call('POST', '/me/college/verify', { token: s.token, body: { campusId: w.chn.id, email, code: '000000' } });
+    expect(wrong.body.code).toBe('email_code_wrong');
+    const ok = await call('POST', '/me/college/verify', { token: s.token, body: { campusId: w.chn.id, email, code: DEV_EMAIL_CODE, defaultHandoverPointId: w.points.vaigai.id, type: 'staff' } });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(201);
+    expect(ok.body.campus.id).toBe(w.chn.id);
+    expect(ok.body.pickupPoint.id).toBe(w.points.vaigai.id);
+    expect(ok.body.type).toBe('staff');
+    expect(ok.body.verification.via).toBe('email');
+    expect(ok.body.verification.email).toBe(email);
+    const until = new Date(ok.body.verification.until);
+    expect(until.toISOString().slice(5, 10)).toBe('06-30');
+    // The code works once.
+    expect((await call('POST', '/me/college/verify', { token: s.token, body: { campusId: w.chn.id, email, code: DEV_EMAIL_CODE } })).body.code).toBe('email_code_expired');
+  });
+
+  it('five wrong codes use up a code; asking for codes too often is limited', async () => {
+    const s = await fresh('Guesser');
+    const email = `g${s.user.phone}@${CHN_DOMAIN}`;
+    await call('POST', '/me/college/email', { token: s.token, body: { campusId: w.chn.id, email, consent: true } });
+    for (let i = 0; i < 5; i++) await call('POST', '/me/college/verify', { token: s.token, body: { campusId: w.chn.id, email, code: '999999' } });
+    const blocked = await call('POST', '/me/college/verify', { token: s.token, body: { campusId: w.chn.id, email, code: DEV_EMAIL_CODE } });
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.code).toBe('too_many_attempts');
+    await call('POST', '/me/college/email', { token: s.token, body: { campusId: w.chn.id, email, consent: true } });
+    await call('POST', '/me/college/email', { token: s.token, body: { campusId: w.chn.id, email, consent: true } });
+    const limited = await call('POST', '/me/college/email', { token: s.token, body: { campusId: w.chn.id, email, consent: true } });
+    expect(limited.status).toBe(429);
+    expect(limited.body.code).toBe('email_rate_limited');
+  });
+
+  it('one college email belongs to one account: verifying it again moves it, and the old account is told', async () => {
+    const a = await fresh('First Holder');
+    const b = await fresh('Second Holder');
+    const email = `shared${a.user.phone}@${CHN_DOMAIN}`;
+    expect((await joinByEmail(a.token, w.chn.id, email, w.points.cauvery.id)).status).toBe(201);
+    const second = await joinByEmail(b.token, w.chn.id, email, w.points.cauvery.id);
+    expect(second.status, JSON.stringify(second.body)).toBe(201);
+    const before = (await call('GET', '/me', { token: a.token })).body;
+    expect(before.verification.email).toBeNull();
+    expect(before.verification.via).toBeNull();
+    const notes = (await call('GET', '/me/notifications', { token: a.token })).body as any[];
+    expect(notes.some((n) => /verified on another Bell account/.test(n.body))).toBe(true);
+    // The message never shows the full address.
+    expect(JSON.stringify(notes)).not.toContain(email);
+  });
+
+  it('the backup college code: a wrong code says so, and guessing is limited', async () => {
+    const s = await fresh('Code Tester');
+    const body = { campusId: w.pdk.id, defaultHandoverPointId: w.points.pdkGate.id };
     const none = await call('PATCH', '/me', { token: s.token, body });
     expect(none.status).toBe(403);
-    expect(none.body.code).toBe('bad_join_code');
     expect(none.body.message).toMatch(/^Enter the college code/);
-    // A wrong code says so, rather than asking for a code (the app shows this message as is).
     const wrong = await call('PATCH', '/me', { token: s.token, body: { ...body, joinCode: 'WRONG123' } });
     expect(wrong.body.code).toBe('bad_join_code');
     expect(wrong.body.message).toMatch(/not right/);
-    // Case and spaces do not matter.
-    expect((await call('PATCH', '/me', { token: s.token, body: { ...body, joinCode: ' kaveri 26 ' } })).status).toBe(200);
-    // Saving the same college again needs no code.
-    expect((await call('PATCH', '/me', { token: s.token, body: { campusId: w.chn.id, defaultHandoverPointId: w.points.vaigai.id } })).status).toBe(200);
+    for (let i = 0; i < 4; i++) await call('PATCH', '/me', { token: s.token, body: { ...body, joinCode: `WRONG${i}` } });
+    const locked = await call('PATCH', '/me', { token: s.token, body: { ...body, joinCode: PDK_CODE } });
+    expect(locked.status).toBe(429);
+    expect(locked.body.code).toBe('too_many_attempts');
+    // Someone else with the right code (case and spaces ignored) joins.
+    const t = await fresh('Right Code');
+    const ok = await call('PATCH', '/me', { token: t.token, body: { ...body, joinCode: ' thenmozhi 26 ' } });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    expect(ok.body.verification.via).toBe('code');
   });
 
-  it("the public campus profile never shows the code; the college's own admin sees it", async () => {
-    const pub = await call('GET', `/campuses/${w.chn.id}`);
-    expect(JSON.stringify(pub.body)).not.toContain(CHN_CODE);
-    const own = await call('GET', `/admin/campuses/${w.chn.id}/join-code`, { token: S.chnAdmin.token });
-    expect(own.body.joinCode).toBe(CHN_CODE);
-    expect((await call('GET', `/admin/campuses/${w.chn.id}/join-code`, { token: S.pdkAdmin.token })).status).toBe(403);
-    expect((await call('GET', `/admin/campuses/${w.chn.id}/join-code`, { token: S.student.token })).status).toBe(403);
+  it("the college's own admin sees its domains and backup code; others cannot", async () => {
+    const own = await call('GET', `/admin/campuses/${w.pdk.id}/join-code`, { token: S.pdkAdmin.token });
+    expect(own.body.joinCode).toBe(PDK_CODE);
+    const chn = await call('GET', `/admin/campuses/${w.chn.id}/join-code`, { token: S.chnAdmin.token });
+    expect(chn.body.emailDomains).toContain(CHN_DOMAIN);
+    expect((await call('GET', `/admin/campuses/${w.pdk.id}/join-code`, { token: S.chnAdmin.token })).status).toBe(403);
+    expect((await call('GET', `/admin/campuses/${w.pdk.id}/join-code`, { token: S.student.token })).status).toBe(403);
+  });
+
+  it("student or staff is optional, and 'visitor' is no longer offered", async () => {
+    const s = await newStudent(w, 'No Label');
+    expect((await call('GET', '/me', { token: s.token })).body.type).toBeNull();
+    expect((await call('PATCH', '/me', { token: s.token, body: { type: 'visitor' } })).status).toBe(400);
+    expect((await call('PATCH', '/me', { token: s.token, body: { type: 'student' } })).body.type).toBe('student');
+    expect((await call('PATCH', '/me', { token: s.token, body: { type: null } })).body.type).toBeNull();
   });
 });
 

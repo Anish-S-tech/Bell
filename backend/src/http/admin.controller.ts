@@ -28,11 +28,10 @@ export class AdminController {
   @Get('campuses/:id/join-code') joinCode(@Me() p: Principal, @Param('id') id: string) { return this.admin.joinCode(p, parse(zUuid, id)); }
   @Post('campuses/:id/join-code/rotate') rotate(@Me() p: Principal, @Param('id') id: string) { return this.admin.rotateJoinCode(p, parse(zUuid, id)); }
 
-  /** Verify a women's-hostel resident (or remove access); ops can also move a user to this college. */
+  /** Ops only: move a user to this college (support cases, e.g. a student without college email). */
   @Patch('campuses/:id/members')
   member(@Me() p: Principal, @Param('id') id: string, @Body() body: unknown) {
-    const b = parse(z.object({ phone: zPhone, womenOnlyAccess: z.boolean().optional(), moveHere: z.boolean().optional() })
-      .refine((v) => v.womenOnlyAccess !== undefined || v.moveHere, 'Nothing to change'), body);
+    const b = parse(z.object({ phone: zPhone, moveHere: z.literal(true) }), body);
     return this.admin.updateMember(p, parse(zUuid, id), b);
   }
 
@@ -131,6 +130,8 @@ export class OpsController {
   constructor(private admin: AdminService) {}
   /** Run every due scheduler step now. */
   @Post('tick') tick() { return this.admin.tick(); }
+  /** Every college on Bell: how students join, members, orders, on-time and today's runs. Counts only. */
+  @Get('colleges') colleges() { return this.admin.opsColleges(); }
 }
 
 const LEDGER_ROLES: Role[] = ['campus_admin', 'college_admin', 'kitchen_staff'];

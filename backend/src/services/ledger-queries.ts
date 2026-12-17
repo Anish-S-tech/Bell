@@ -59,6 +59,74 @@ export async function monthlyCampusReport(db: Db, campusId: string, month: strin
   };
 }
 
+/**
+ * Bell ops: every college on one page. Counts and totals only, never names, phones or
+ * emails (DPDP: show only what the purpose needs). `today` is 'YYYY-MM-DD' (IST) and
+ * `weekAgo` the instant 7 days back. Members are customer accounts (not staff).
+ */
+export async function opsCollegesOverview(db: Db, month: string, today: string, weekAgo: Date) {
+  const colleges = await rows<any>(db, sql`
+    select c.id, c.code, c.name, c.city, c.active, c.email_domains as "emailDomains", (c.join_code is not null) as "hasCode"
+    from campuses c order by c.name`);
+  const members = await rows<any>(db, sql`
+    select u.campus_id as id,
+           count(*)::int as total,
+           count(*) filter (where u.verified_via = 'email')::int as by_email,
+           count(*) filter (where u.verified_via = 'code')::int as by_code,
+           count(*) filter (where u.verified_via is null or u.verified_via in ('seed','ops'))::int as other,
+           count(*) filter (where coalesce(u.verified_at, u.created_at) >= ${weekAgo.toISOString()}::timestamptz)::int as new_this_week
+    from users u
+    where u.campus_id is not null and not exists (select 1 from staff_roles s where s.user_id = u.id)
+    group by u.campus_id`);
+  const orders = await rows<any>(db, sql`
+    select r.campus_id as id,
+           count(*) filter (where o.status not in ('pending_payment','expired','refunded'))::int as orders,
+           coalesce(sum(o.food_paise + o.fee_paise) filter (where o.status not in ('pending_payment','expired','refunded')),0)::int as value_paise,
+           count(*) filter (where o.status = 'last_bite')::int as last_bite
+    from orders o join runs r on r.id = o.run_id
+    where ${inMonth('r.service_date', month)}
+    group by r.campus_id`);
+  const onTime = await rows<any>(db, sql`
+    select r.campus_id as id, count(*)::int as batches,
+           count(*) filter (where b.ready_sent_at <= r.window_end_at)::int as ready_in_window
+    from delivery_batches b join runs r on r.id = b.run_id
+    where r.lane = 'L2' and ${inMonth('r.service_date', month)} and b.arrived_at is not null
+    group by r.campus_id`);
+  const runsToday = await rows<any>(db, sql`
+    select r.campus_id as id, r.status, count(*)::int as n
+    from runs r where r.service_date = ${today}::date
+    group by r.campus_id, r.status`);
+
+  const by = <T extends { id: string }>(list: T[]) => new Map(list.map((x) => [x.id, x]));
+  const m = by(members); const o = by(orders); const t = by(onTime);
+  const list = colleges.map((c) => {
+    const mm = m.get(c.id); const oo = o.get(c.id); const tt = t.get(c.id);
+    const runs: Record<string, number> = {};
+    for (const r of runsToday.filter((x) => x.id === c.id)) runs[r.status] = r.n;
+    return {
+      id: c.id, code: c.code, name: c.name, city: c.city, active: c.active,
+      joinWith: c.emailDomains.length ? 'email' : c.hasCode ? 'code' : 'open',
+      emailDomains: c.emailDomains as string[],
+      members: { total: mm?.total ?? 0, byEmail: mm?.by_email ?? 0, byCode: mm?.by_code ?? 0, other: mm?.other ?? 0, newThisWeek: mm?.new_this_week ?? 0 },
+      ordersThisMonth: oo?.orders ?? 0, valueThisMonthPaise: oo?.value_paise ?? 0, lastBiteThisMonth: oo?.last_bite ?? 0,
+      onTimePct: tt?.batches ? Math.round((tt.ready_in_window / tt.batches) * 100) : null,
+      runsToday: runs,
+    };
+  });
+  const sum = (f: (x: (typeof list)[number]) => number) => list.reduce((a, x) => a + f(x), 0);
+  const batches = onTime.reduce((a, x) => a + x.batches, 0);
+  return {
+    month, today,
+    totals: {
+      colleges: list.filter((c) => c.active).length,
+      members: sum((c) => c.members.total), newThisWeek: sum((c) => c.members.newThisWeek),
+      ordersThisMonth: sum((c) => c.ordersThisMonth), valueThisMonthPaise: sum((c) => c.valueThisMonthPaise),
+      onTimePct: batches ? Math.round((onTime.reduce((a, x) => a + x.ready_in_window, 0) / batches) * 100) : null,
+    },
+    colleges: list,
+  };
+}
+
 /** Canteen and run waste: Last-Bite listed, sold, and thrown away. */
 export async function wasteReport(db: Db, campusId: string, date: string) {
   return rows<any>(db, sql`

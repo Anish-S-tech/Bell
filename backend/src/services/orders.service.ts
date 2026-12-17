@@ -92,9 +92,6 @@ export class OrdersService {
     if (!LANE_POINT_TYPES[run.lane].includes(point.type)) throw bad('bad_pickup_point', `${point.name} does not serve ${run.lane} runs`);
     if (run.womenOnly && !point.womenOnly) throw bad('bad_pickup_point', `${run.name} delivers only to the women's hostel desk`);
     // SEC-04: women-only runs and desks are for residents the college has verified.
-    if ((run.womenOnly || point.womenOnly) && !user.womenOnlyAccess) {
-      throw forbidden(`${run.womenOnly ? run.name : point.name} is for verified residents. Ask your warden to add your number.`, 'women_only');
-    }
     // SYS-059: deliveries to a hostel with a curfew must finish before it.
     if (point.blockId) {
       const block = await tx.query.campusBlocks.findFirst({ where: eq(campusBlocks.id, point.blockId) });

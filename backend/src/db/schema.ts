@@ -76,6 +76,11 @@ export const campuses = pgTable('campuses', {
    * class WhatsApp group). Proves a user was given access by the college. Null: no code.
    */
   joinCode: text('join_code'),
+  /**
+   * Email domains of the college (e.g. sece.ac.in). When set, users join by verifying an
+   * address at one of them; the college code is then only a backup for colleges without email.
+   */
+  emailDomains: text('email_domains').array().notNull().default(sql`'{}'::text[]`),
   active: boolean('active').notNull().default(true),
   createdAt: createdAt(),
 });
@@ -141,11 +146,17 @@ export const users = pgTable('users', {
   id: id(),
   phone: text('phone').notNull().unique(),
   name: text('name').notNull(),
-  type: userType('type').notNull().default('student'),
+  /** Self-declared and optional: for college reports only, never used to allow or refuse anything. */
+  type: userType('type'),
   campusId: uuid('campus_id').references(() => campuses.id),
   defaultHandoverPointId: uuid('default_handover_point_id').references(() => handoverPoints.id),
-  /** Verified resident of a women-only hostel, set by the college (never by the user). */
-  womenOnlyAccess: boolean('women_only_access').notNull().default(false),
+  /** Verified college email. One account at a time holds a given address. */
+  email: text('email').unique(),
+  /** How membership of campusId was proved: email, college code, the seed, or an ops move. */
+  verifiedVia: text('verified_via', { enum: ['email', 'code', 'seed', 'ops'] }),
+  verifiedAt: ts('verified_at'),
+  /** Email verification lasts until the end of the academic year (30 June). */
+  verifiedUntil: ts('verified_until'),
   pushToken: text('push_token'),
   createdAt: createdAt(),
 });
@@ -168,6 +179,27 @@ export const otpCodes = pgTable('otp_codes', {
   usedAt: ts('used_at'),
   createdAt: createdAt(),
 }, (t) => [index('otp_phone_idx').on(t.phone)]);
+
+/** 6-digit codes sent to a college email to prove the user belongs to that college. */
+export const emailCodes = pgTable('email_codes', {
+  id: id(),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  campusId: uuid('campus_id').notNull().references(() => campuses.id),
+  email: text('email').notNull(),
+  codeHash: text('code_hash').notNull(),
+  expiresAt: ts('expires_at').notNull(),
+  attempts: integer('attempts').notNull().default(0),
+  usedAt: ts('used_at'),
+  createdAt: createdAt(),
+}, (t) => [index('email_codes_user_idx').on(t.userId), index('email_codes_email_idx').on(t.email)]);
+
+/** Wrong college codes, so a code cannot be guessed by trying again and again. */
+export const joinCodeFailures = pgTable('join_code_failures', {
+  id: id(),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  campusId: uuid('campus_id').notNull().references(() => campuses.id),
+  createdAt: createdAt(),
+}, (t) => [index('join_code_failures_user_idx').on(t.userId)]);
 
 export const campusCalendar = pgTable('campus_calendar', {
   id: id(),
