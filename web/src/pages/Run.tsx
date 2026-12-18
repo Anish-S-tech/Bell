@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Clock, MapPin, ChevronDown, Users, Search, TrendingUp, Timer, Share2, Check } from 'lucide-react';
 import { Empty, ErrorState, Img, Sheet, Skeleton, Spinner, useNow } from '../components/ui';
 import { DishRow } from '../components/food';
+import { SwiggyCompareCard, SwiggyFallback } from '../components/swiggy';
 import { api } from '../lib/api';
 import { img, kitchenImage, runCover } from '../lib/images';
 import { countdown, dayLabel, LANE_LABEL, time } from '../lib/format';
@@ -105,6 +106,15 @@ export default function Run() {
           )}
         </div>
 
+        {r.status !== 'cancelled' && (
+          <SwiggyCompareCard runId={r.id} onAdd={r.canOrder ? (id) => {
+            const d = r.menu.find((m) => m.id === id);
+            if (!d) return;
+            if (cart.conflictFor(r.id, d)) { toast.error(new Error('Your cart has dishes from another run or kitchen. Open the dish below to replace them.')); return; }
+            cart.add(r, d); toast.ok(`${d.name} added`);
+          } : undefined} />
+        )}
+
         <ol className="run-steps" aria-label="How this run works">
           <li className={r.canOrder ? 'on' : 'done'}><b>Order by {time(r.orderBy)}</b><small>Cancel free until then</small></li>
           <li className={!r.canOrder && ['locked', 'dispatched'].includes(r.status) ? 'on' : ['at_handover', 'closed'].includes(r.status) ? 'done' : ''}><b>Kitchen cooks</b><small>One batch for your desk</small></li>
@@ -122,6 +132,10 @@ export default function Run() {
               ? <> Next: <button className="link" onClick={() => nav(`/run/${nextRun.id}`)}>{nextRun.name}</button>{nextRun.canOrder ? `, order by ${time(nextRun.orderBy)}` : `, orders open ${dayLabel(nextRun.opensAt).toLowerCase()} ${time(nextRun.opensAt)}`}.</>
               : later.data ? <> No more {LANE_LABEL[r.lane].toLowerCase()} runs today. Check back tomorrow.</> : null)}
           </div>
+        )}
+        {closed && r.status !== 'scheduled' && (
+          <SwiggyFallback returnTo={`/run/${r.id}`} nextRun={nextRun}
+            query={activity.data?.topDish ?? r.menu.find((d) => d.featured)?.name ?? r.menu[0]?.name ?? 'meals'} />
         )}
 
         {r.canOrder && mainKitchens.length > 0 && (

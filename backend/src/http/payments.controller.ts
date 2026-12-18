@@ -5,8 +5,13 @@ import { z } from 'zod';
 import { parse } from '../common/validate';
 import { PaymentsService } from '../services/payments.service';
 import { isDevelopment } from '../common/env';
+import { platformUrl } from '../integration/platform';
 
-const mockOff = () => process.env.PAYMENT_PROVIDER === 'razorpay' || !isDevelopment();
+/**
+ * Pretend payments work only on a development server, for the mock rail and for simulated
+ * Swiggy Pay (no SWIGGY_PLATFORM_URL). Real Swiggy Pay is confirmed only by Swiggy's signed call.
+ */
+const mockOff = () => !isDevelopment() || process.env.PAYMENT_PROVIDER === 'razorpay' || !!platformUrl();
 
 @Controller('payments')
 export class PaymentsController {

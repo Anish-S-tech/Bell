@@ -8,12 +8,15 @@ import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module';
 import { isDevelopment } from './common/env';
 import { clockShiftMs, SystemClock } from './common/tokens';
+import { McpHttpService } from './mcp/mcp-http.service';
 
 /** Finds a sibling folder of backend/ whether running from src (tsx) or dist/src (node). */
 const sibling = (...parts: string[]) =>
   [join(__dirname, '..', '..', '..', ...parts), join(__dirname, '..', '..', ...parts)].find((d) => existsSync(join(d, 'index.html')));
 
 /** The customer and partner app, built with `npm run build` in web/. */
+/** GET paths that browsers load but the API (not the web app) must answer. */
+const SERVER_PAGES = new Set(['/swiggy/callback']);
 const WEB_DIR = process.env.WEB_DIST ?? sibling('web', 'dist');
 /** The single-file API test tool (development only). */
 const TESTER_DIR = sibling('frontend');
@@ -24,6 +27,8 @@ async function bootstrap() {
     throw new Error('Set a JWT_SECRET of at least 32 characters (or NODE_ENV=development on a local machine)');
   }
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
+  // Room for a mess-menu photo (the app shrinks photos to well under this before sending).
+  app.useBodyParser('json', { limit: '3mb' });
   // CORS: the web app is served from this same server, so browsers need no CORS for it.
   // Other origins (a separate web host, the SDK's host app) must be listed in CORS_ORIGINS.
   // Development allows any origin so local tools keep working.
@@ -39,6 +44,10 @@ async function bootstrap() {
     next();
   });
 
+  // MCP server (/mcp) and its OAuth endpoints. Before the app's page fallback, so the sign-in
+  // page at /authorize is not answered with the web app.
+  app.get(McpHttpService).mount(app.getHttpAdapter().getInstance());
+
   const tester = dev ? TESTER_DIR : undefined;
   if (tester) app.useStaticAssets(tester, { prefix: '/app/' });
 
@@ -52,7 +61,9 @@ async function bootstrap() {
     // HTML and gets the app; API calls ask for JSON and fall through to the controllers.
     const indexHtml = join(WEB_DIR, 'index.html');
     app.use((req: Request, res: Response, next: NextFunction) => {
-      const wantsPage = req.method === 'GET' && req.accepts(['json', 'html']) === 'html' && !req.path.startsWith('/app/');
+      // /swiggy/callback is a browser page load too (Swiggy's sign-in redirects back to it), but
+      // the controller must answer it: it finishes the link and redirects into the app.
+      const wantsPage = req.method === 'GET' && req.accepts(['json', 'html']) === 'html' && !req.path.startsWith('/app/') && !SERVER_PAGES.has(req.path);
       if (!wantsPage) return next();
       res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(indexHtml);

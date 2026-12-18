@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { ShieldCheck, Smartphone, Camera, Keyboard } from 'lucide-react';
+import { ShieldCheck, Smartphone, Camera, Keyboard, Wallet } from 'lucide-react';
 import { Sheet, Spinner } from './ui';
 import { api } from '../lib/api';
+import { haptic, host, requestCheckout } from '../integration/host';
 import { rupees } from '../lib/format';
 import { useToast } from '../state/toast';
 import type { GatewayPayment } from '../lib/types';
@@ -20,13 +21,84 @@ function loadRazorpay(): Promise<void> {
   });
 }
 
+type PaymentProps = { payment: GatewayPayment | null; amountPaise: number; label: string; onPaid: () => void; onClose: () => void };
+
 /**
- * Pays a gateway order. With the mock gateway (development) it confirms the payment
+ * Pays for an order or a Last-Bite bag. Bell is part of the Swiggy app, so this is normally
+ * Swiggy Pay: Swiggy's own checkout, with whatever the person already pays with in Swiggy.
+ * The legacy standalone rails (mock in development, Razorpay) stay for old deployments.
+ */
+export function PaymentSheet(props: PaymentProps) {
+  if (props.payment?.provider === 'swiggy_pay') return <SwiggyPaySheet {...props} />;
+  return <LegacyPaymentSheet {...props} />;
+}
+
+/**
+ * Inside the Swiggy app: hands the checkout id to Swiggy, which shows its own checkout and tells
+ * Bell's server the result. The order screen then refreshes from the server; the host's answer
+ * only moves this sheet along. On a development server outside Swiggy, Swiggy Pay is simulated.
+ */
+function SwiggyPaySheet({ payment, amountPaise, label, onPaid, onClose }: PaymentProps) {
+  const toast = useToast();
+  const [state, setState] = useState<'idle' | 'waiting'>('idle');
+  const checkoutId = payment?.checkout.checkoutId ?? payment?.providerOrderId ?? '';
+  const simulated = !host.embedded && !!payment?.checkout.simulated;
+  useEffect(() => { if (!payment) setState('idle'); }, [payment]);
+
+  const pay = async () => {
+    if (!payment) return;
+    if (simulated) {
+      setState('waiting');
+      try {
+        const r = await api.mockPay(payment.providerOrderId);
+        if (r.status === 'captured' || r.status === 'already_captured') { toast.ok('Paid with Swiggy Pay'); onPaid(); }
+        else toast.error(new Error(`Payment ${r.status.replace(/_/g, ' ')}`));
+      } catch (e) { toast.error(e); } finally { setState('idle'); }
+      return;
+    }
+    setState('waiting');
+    const r = await requestCheckout({ checkoutId, amountPaise, label });
+    setState('idle');
+    if (r === 'success') { haptic('success'); toast.ok('Paid with Swiggy'); onPaid(); }
+    else if (r === 'failed') { haptic('error'); toast.error(new Error('Payment failed in Swiggy. You have not been charged.')); }
+    else if (r === 'timeout') toast.error(new Error('Swiggy checkout did not answer. If you paid, your order updates in a moment.'));
+  };
+  const fail = async () => {
+    if (!payment) return;
+    try { await api.mockFail(payment.providerOrderId); toast.error(new Error('Payment failed. You have not been charged.')); onClose(); } catch (e) { toast.error(e); }
+  };
+
+  const outside = !host.embedded && !simulated;
+  return (
+    <Sheet open={!!payment} onClose={state === 'waiting' && !simulated ? () => {} : onClose} title="Pay with Swiggy"
+      footer={outside ? undefined : (
+        <button className="btn btn-block btn-lg" disabled={state === 'waiting'} onClick={pay}>
+          {state === 'waiting' ? <><Spinner /> {simulated ? 'Paying…' : 'Finish paying in Swiggy…'}</> : `Pay ${rupees(amountPaise)}`}
+        </button>
+      )}>
+      <div className="pay-total"><span>{label}</span><b>{rupees(amountPaise)}</b></div>
+      <div className="pay-option pay-option-on">
+        <div className="pay-icon"><Wallet size={20} /></div>
+        <div className="grow">
+          <b>Swiggy checkout</b>
+          <p className="muted small">Swiggy Money, UPI or a saved card: whatever you use in Swiggy. Refunds go back the same way.</p>
+        </div>
+      </div>
+      {outside
+        ? <p className="notice small">Open Bell from the Swiggy app to pay. Your order is held until its pay-by time.</p>
+        : <p className="secure"><ShieldCheck size={16} /> Swiggy handles the payment. Bell never sees your payment details.</p>}
+      {simulated && (
+        <p className="dev-note">Development server: Swiggy Pay is simulated, no money moves. <button className="link" onClick={fail}>Simulate a failed payment</button></p>
+      )}
+    </Sheet>
+  );
+}
+
+/**
+ * Legacy standalone rails. With the mock gateway (development) it confirms the payment
  * through the dev endpoint; with Razorpay it opens Razorpay Checkout and the webhook confirms it.
  */
-export function PaymentSheet({ payment, amountPaise, label, onPaid, onClose }: {
-  payment: GatewayPayment | null; amountPaise: number; label: string; onPaid: () => void; onClose: () => void;
-}) {
+function LegacyPaymentSheet({ payment, amountPaise, label, onPaid, onClose }: PaymentProps) {
   const toast = useToast();
   const [vpa, setVpa] = useState('');
   const [busy, setBusy] = useState(false);

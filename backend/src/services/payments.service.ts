@@ -87,7 +87,7 @@ export class PaymentsService {
     const pay = await this.db.query.payments.findFirst({ where: eq(payments.id, r.paymentId) });
     if (!pay) return;
     let providerRefundId = `credit_refund_${r.id.slice(0, 8)}`;
-    if (pay.provider !== 'credit' && pay.providerPaymentId) providerRefundId = (await this.gateway.refund(pay.providerPaymentId, r.amountPaise)).providerRefundId;
+    if (pay.provider !== 'credit' && pay.providerPaymentId) providerRefundId = (await this.gateway.refund(pay.providerPaymentId, r.amountPaise, r.id)).providerRefundId;
     await this.db.transaction(async (tx) => {
       await tx.update(refunds).set({ status: 'processed', providerRefundId }).where(eq(refunds.id, r.id));
       const [sum] = await tx.select({ s: sql<number>`coalesce(sum(${refunds.amountPaise}),0)::int` }).from(refunds).where(and(eq(refunds.paymentId, pay.id), eq(refunds.status, 'processed')));

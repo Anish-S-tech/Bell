@@ -4,6 +4,7 @@ import type { Db, Tx } from '../db/client';
 import { notifications, users } from '../db/schema';
 import { CLOCK, Clock, DB } from '../common/tokens';
 import { istAt, istDate, addDays } from '../domain/time';
+import { PlatformClient } from '../integration/platform';
 
 export interface NotifyInput {
   userId?: string | null;
@@ -24,7 +25,7 @@ export class NotifyService {
   /** Seed replays history without printing thousands of messages. */
   silent = false;
 
-  constructor(@Inject(DB) private db: Db, @Inject(CLOCK) private clock: Clock) {}
+  constructor(@Inject(DB) private db: Db, @Inject(CLOCK) private clock: Clock, private platform: PlatformClient) {}
 
   /** Order updates (ready, late, credit...). Not capped. Written in the caller's transaction. */
   async enqueue(tx: Tx, n: NotifyInput | NotifyInput[]) {
@@ -63,14 +64,20 @@ export class NotifyService {
 
   /** Sends queued messages. Without provider keys, messages are logged instead. */
   async dispatch(limit = 200): Promise<number> {
-    const queued = await this.db.select({ n: notifications, phone: users.phone, pushToken: users.pushToken })
+    const queued = await this.db.select({ n: notifications, phone: users.phone, pushToken: users.pushToken, swiggyUserId: users.swiggyUserId })
       .from(notifications).leftJoin(users, eq(users.id, notifications.userId))
       .where(eq(notifications.status, 'queued')).orderBy(notifications.createdAt).limit(limit);
-    for (const { n, phone, pushToken } of queued) {
+    for (const { n, phone, pushToken, swiggyUserId } of queued) {
       let status: 'sent' | 'failed' = 'sent';
       let error: string | null = null;
       try {
-        if (!this.silent) await this.send(n.channel, n.toPhone ?? phone, pushToken, n.body);
+        if (this.silent) { /* seed replay */ }
+        // A Swiggy customer hears from Bell the way they hear from Swiggy: a Swiggy app push
+        // that opens the Bell tab. Bell keeps no push tokens or WhatsApp consent of its own for them.
+        else if (swiggyUserId && n.channel === 'push') await this.platform.post('/bell/v1/notifications', {
+          swiggyUserId, kind: n.kind, body: n.body, promotional: n.promotional, deepLink: n.orderId ? `/orders/${n.orderId}` : n.runId ? `/run/${n.runId}` : '/',
+        });
+        else await this.send(n.channel, n.toPhone ?? phone, pushToken, n.body);
       } catch (e) {
         status = 'failed';
         error = (e as Error).message;

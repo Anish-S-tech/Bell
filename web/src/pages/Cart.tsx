@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MapPin, Clock, Users, Wallet, CircleAlert, BadgePercent, Plus, X } from 'lucide-react';
 import { AddButton, Empty, Img, PageHeader, Skeleton, Spinner, TempTag } from '../components/ui';
 import { PaymentSheet } from '../components/payment';
+import { SwiggySavingsCard } from '../components/swiggy';
 import { api, errorMessage } from '../lib/api';
 import { dishImage, img, kitchenImage } from '../lib/images';
 import { rupees, time } from '../lib/format';
@@ -133,6 +134,8 @@ export default function Cart() {
           </>)}
         </section>
       )}
+
+      {q && !err && <SwiggySavingsCard runId={input.runId} handoverPointId={input.handoverPointId} items={input.items} />}
 
       <p className="fine">You can cancel for a full refund until {q ? time(q.run.orderBy) : 'the cut-off'}; after that the kitchen is cooking. Only you can collect your bag (or a friend you give your delegate code). Bags not collected within 30 minutes of the ready time go to Last-Bite.</p>
 

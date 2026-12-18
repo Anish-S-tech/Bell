@@ -17,6 +17,7 @@ import { NotifyService } from './notify.service';
 import { OrdersService, PAYMENT_HOLD_MIN } from './orders.service';
 import { PaymentsService } from './payments.service';
 import { FulfilmentService } from './fulfilment.service';
+import { PlatformSyncService } from '../integration/platform-sync.service';
 
 export const LATE_GRACE_MIN = 10;
 export const LATE_CREDIT_PAISE = 2000;
@@ -42,6 +43,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnApplicationSh
     private payments: PaymentsService,
     private ordersSvc: OrdersService,
     private fulfilment: FulfilmentService,
+    private platformSync: PlatformSyncService,
   ) {}
 
   onApplicationBootstrap() {
@@ -74,6 +76,8 @@ export class SchedulerService implements OnApplicationBootstrap, OnApplicationSh
       lastBite: await this.lastBite(),
       outbox: await this.processOutbox(),
       sent: await this.notify.dispatch(),
+      // Swiggy's Orders tab follows every status change of a Swiggy customer's paid order.
+      swiggyOrders: await this.platformSync.tick(),
     };
     return report;
   }

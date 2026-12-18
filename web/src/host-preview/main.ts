@@ -1,6 +1,8 @@
 /**
- * Host app preview: a stand-in super-app that mounts Bell as a tab through the public SDK
- * (/sdk/bell-tab.js), exactly as a real host would. Development and demo use only.
+ * Swiggy app preview: a stand-in for the Swiggy app that mounts Bell as its Bell tab through the
+ * public SDK (/sdk/bell-tab.js), exactly as Swiggy would. It also plays Swiggy's side of the
+ * contract on a development server: the session exchange, Swiggy Pay's checkout, and Swiggy's
+ * own Food, Instamart and Dineout screens that Bell hands over to. Development and demo use only.
  */
 import './preview.css';
 
@@ -13,6 +15,7 @@ interface Tab {
   setTheme(theme?: Theme, accent?: string | null): void;
   setVisible(v: boolean): void;
   back(): Promise<boolean>;
+  checkoutResult(checkoutId: string, status: 'success' | 'failed' | 'cancelled'): void;
 }
 declare global { interface Window { BellTab: { mount(el: HTMLElement, o: Record<string, unknown>): Tab } } }
 
@@ -51,11 +54,12 @@ function log(type: string, payload: unknown, dir: 'in' | 'out' = 'in') {
 }
 $('#clear').onclick = () => { $('#log').innerHTML = ''; count = 0; $('#count').textContent = '0'; };
 
-// ---------- session (simulated token exchange) ----------
+// ---------- session (Swiggy's session exchange) ----------
 /**
- * A real host calls its own backend, which exchanges the host session for a Bell token.
- * Here we sign in a seeded demo student with the development OTP, which works only on a
- * development Bell server (it returns the code).
+ * Swiggy's backend calls Bell's signed POST /integration/v1/session for the signed-in Swiggy
+ * user and hands the Bell token to the tab. Here Bell's development-only /integration/v1/dev/session
+ * plays Swiggy's backend for a seeded demo student (and, with the Swiggy stand-in running,
+ * brings that student's Swiggy token too).
  */
 const TOKEN_CACHE = 'host-preview.bellToken';
 async function exchangeToken(): Promise<string | null> {
@@ -70,14 +74,15 @@ async function exchangeToken(): Promise<string | null> {
   if (t) sessionStorage.setItem(TOKEN_CACHE, t);
   return t;
 }
+const post = (path: string, body: unknown) => fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) })
+  .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.message ?? r.statusText); return j; });
 async function mintToken(): Promise<string | null> {
-  const phone = '9000010001';
-  const post = (path: string, body: unknown) => fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) })
-    .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.message ?? r.statusText); return j; });
-  const otp = await post('/auth/otp/request', { phone });
-  if (!otp.devCode) throw new Error('This Bell server is not in development mode, so the demo sign-in is unavailable.');
-  const r = await post('/auth/otp/verify', { phone, code: otp.devCode });
-  return r.token as string;
+  try {
+    const r = await post('/integration/v1/dev/session', { phone: '9000010001' });
+    return r.token as string;
+  } catch (e) {
+    throw new Error(`Swiggy session exchange failed (${(e as Error).message}). The preview needs a development Bell server.`);
+  }
 }
 const ssoBox = $<HTMLInputElement>('#sso');
 
@@ -112,7 +117,45 @@ tab.on('cart', ({ count: n }) => {
   const b = $('#badge'); b.hidden = !n; b.textContent = String(n);
   if (n) { b.classList.remove('bump'); void b.offsetWidth; b.classList.add('bump'); }
 });
-tab.on('order-placed', () => toast('Order placed in Bell. The host can show it in its own order history.'));
+tab.on('order-placed', () => toast("Order placed. Once paid, it appears in Swiggy's Orders tab."));
+
+// ---------- Swiggy Pay (Bell's `checkout` event) ----------
+// Real Swiggy: the app opens Swiggy's checkout for the checkout id; Swiggy's backend reads the
+// amount from Bell (GET /integration/v1/checkouts/:id, signed) and reports the result
+// (POST /integration/v1/payments, signed). Here a development endpoint stands in for that call.
+tab.on('checkout', ({ checkoutId, amountPaise, label }) => {
+  document.querySelector('.host-pay')?.remove();
+  const sheet = document.createElement('div');
+  sheet.className = 'host-pay';
+  sheet.innerHTML = `<div class="host-pay-card" role="dialog" aria-label="Swiggy checkout">
+    <small>Swiggy checkout (preview)</small><b class="host-pay-label"></b><strong>₹${(amountPaise / 100).toFixed(2)}</strong>
+    <label><input type="radio" name="pm" checked> Swiggy Money</label><label><input type="radio" name="pm"> UPI · saved</label>
+    <button class="host-pay-go">Pay ₹${(amountPaise / 100).toFixed(0)}</button>
+    <div class="host-pay-row"><button class="link host-pay-fail">Payment fails</button><button class="link host-pay-cancel">Cancel</button></div></div>`;
+  sheet.querySelector('.host-pay-label')!.textContent = label;
+  const finish = async (status: 'success' | 'failed' | 'cancelled') => {
+    sheet.querySelectorAll('button').forEach((b) => ((b as HTMLButtonElement).disabled = true));
+    try {
+      if (status !== 'cancelled') await post(`/payments/mock/${encodeURIComponent(checkoutId)}/${status === 'success' ? 'succeed' : 'fail'}`, {});
+    } catch (e) { toast((e as Error).message); status = 'failed'; }
+    sheet.remove();
+    tab.checkoutResult(checkoutId, status);
+    log('checkout-result', { checkoutId, status }, 'out');
+  };
+  (sheet.querySelector('.host-pay-go') as HTMLButtonElement).onclick = () => finish('success');
+  (sheet.querySelector('.host-pay-fail') as HTMLButtonElement).onclick = () => finish('failed');
+  (sheet.querySelector('.host-pay-cancel') as HTMLButtonElement).onclick = () => finish('cancelled');
+  $('#device').appendChild(sheet);
+});
+
+// ---------- Bell hands over to Swiggy's own screens ----------
+tab.on('open-host', (t: { target: string; restaurantId?: string; query?: string }) => {
+  if (t.target === 'instamart') { show('instamart'); toast(t.query ? `Instamart: "${t.query}"` : 'Instamart'); }
+  else if (t.target === 'dineout') { show('dineout'); toast(t.restaurantId ? `Dineout: restaurant ${t.restaurantId}` : 'Dineout'); }
+  else if (t.target === 'food-cart') { show('food'); toast('Swiggy cart and checkout would open here.'); }
+  else if (t.target === 'restaurant') { show('food'); toast(`Swiggy restaurant ${t.restaurantId} would open here.`); }
+  else if (t.target === 'orders') toast("Swiggy's Orders tab would open here.");
+});
 tab.on('haptic', ({ style }) => { if (style !== 'light') $('#device').animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-2px)' }, { transform: 'translateX(2px)' }, { transform: 'translateX(0)' }], { duration: 160 }); });
 
 // ---------- host tab bar ----------

@@ -1,6 +1,7 @@
 /**
- * Ledger MCP server (read-only). Lets deans, canteen managers and ops ask the Ledger
- * questions in plain language through any MCP client (Claude Desktop, Claude Code...).
+ * Ledger MCP server (read-only, stdio) for Bell ops and developers on a machine with database
+ * access. It sees every college, so it is an ops tool. Deans, canteen managers and students use
+ * the hosted Bell MCP server at /mcp instead, which signs them in and shows only their own data.
  * Same queries as the HTTP reports.
  *
  * Run: npm run mcp:ledger   (stdio transport)
@@ -16,6 +17,7 @@ import { z } from 'zod';
 import { createDb } from '../db/client';
 import * as ledger from '../services/ledger-queries';
 import { isDevelopment } from '../common/env';
+import { resolveCampus } from './campus';
 
 // SEC-05: outside development, insist on a read-only database role.
 const url = process.env.DATABASE_URL_READONLY ?? (isDevelopment() ? process.env.DATABASE_URL : undefined);
@@ -28,10 +30,9 @@ const today = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 1
 const daysAgo = (n: number) => new Date(Date.now() + 330 * 60_000 - n * 86_400_000).toISOString().slice(0, 10);
 const json = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }] });
 
+/** Exact code or id, or a name that matches exactly one campus; never a guess (see resolveCampus). */
 async function campusId(code: string): Promise<string> {
-  const r = await pool.query('select id from campuses where upper(code) = upper($1) or name ilike $2 limit 1', [code, `%${code}%`]);
-  if (!r.rows[0]) throw new Error(`No campus matches "${code}". Call list_campuses first.`);
-  return r.rows[0].id;
+  return (await resolveCampus(db, code)).id;
 }
 
 const server = new McpServer({ name: 'swiggy-bell-ledger', version: '1.0.0' });

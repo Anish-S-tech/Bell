@@ -1,7 +1,7 @@
 # Swiggy Bell 9.2 — Backend
 
 Pre-order timetable for campus food: order before a cut-off, pay your own share, collect at a known time and place.
-NestJS + TypeScript, PostgreSQL via Drizzle ORM, phone-OTP login, UPI payments (mock or Razorpay), and a read-only Ledger MCP server.
+NestJS + TypeScript, PostgreSQL via Drizzle ORM, phone-OTP login, UPI payments (mock or Razorpay), a hosted MCP server at `/mcp` (OAuth over phone OTP, scoped to each person's role and college), and a read-only stdio Ledger MCP server for ops.
 
 ## Run it
 
@@ -81,9 +81,141 @@ The scheduler (`src/services/scheduler.service.ts`) runs every 30 s. Every step 
 
 Errors are `{ code, message }` with a stable `code` (for example `run_full`, `one_kitchen`, `small_basket`, `after_curfew`, `no_freezer`, `not_ready`, `sold_out`, `kitchen_closed`, `past_cutoff`, `bad_join_code`, `not_your_bag`).
 
-## Ledger MCP server
+## Bell MCP server (`/mcp`)
 
-Read-only. Lets a dean, canteen manager or ops lead ask the Ledger questions in plain language. Tools: `list_campuses`, `campus_month_report`, `kitchen_on_time`, `waste_report`, `pickup_point_density`, `trace_bag`, `runs_on_day`, `attendant_payouts`.
+Bell's own features, offered to AI assistants (Claude, ChatGPT, any MCP client) over Streamable HTTP. It is not a chatbot inside Bell: people keep using Bell's screens, and the assistant they already use can do the same things as them, no more.
+
+**Connect:** in Claude, Settings → Connectors → Add custom connector → `https://<your host>/mcp`. The client registers itself (dynamic client registration), opens Bell's sign-in page, the person enters their phone and OTP, and the client gets a 1-hour access token (refresh tokens last 30 days and rotate on use). Locally: `http://localhost:3000/mcp`, OTP `123456`.
+
+**What it sees:** the signed-in person's roles, exactly as in the app.
+
+| Who | Tools |
+|---|---|
+| Everyone | `list_campuses`, `whats_on`, `run_menu`, `snap_to_run`, `quote_order`, `place_order`, `my_orders`, `order_status`, `cancel_order`, `last_bite_nearby`, `my_savings` |
+| Kitchen staff | `kitchen_run_sheets`, `kitchen_menus`, `set_sold_out`, `waste_report`, `trace_bag` |
+| College and campus admins | `campus_month_report`, `kitchen_on_time`, `pickup_point_density`, `attendant_payouts`, `runs_on_day`, `menu_factor_hint`, `add_calendar_event`, `waste_report`, `trace_bag`; campus admins also `preview_mess_menu`, `save_mess_menu` |
+| Ops | all of the above for any college, plus `ops_colleges` |
+
+**Rules it keeps:**
+- Writes are confirmed by the person. `place_order`, `cancel_order` and `save_mess_menu` ask through MCP elicitation (desk choice, then "place this order for ₹X?"). Clients that cannot ask must first show the quote and send back `confirm_total_paise`.
+- Payment always happens in Bell. An order placed over MCP waits as `pending_payment` for 10 minutes; the tool returns `payInAppUrl` (`/orders/<id>?pay=1`), which opens the payment sheet.
+- Each person's own college only (another college's bag reads as not found), and counts, not names: for non-ops, `trace_bag` shows "collected" and "by staff", not who.
+- Campus names are never guessed: a name matching two colleges returns `campus_ambiguous` with the candidates.
+- Errors are `{ error: { code, message, nextStep } }`, using the same codes as the API, plus the desks that would work.
+- App tokens do not work on `/mcp`, and MCP tokens do not work on the REST API (different audience). An MCP session belongs to one user. Each user gets 120 calls a minute.
+
+**Also:**
+- Resources: `bell://guide/ordering-rules`, `bell://me`, `bell://campus/{code}` (with completion), `bell://runs/{run_id}`, `bell://orders/{order_id}`.
+- Runs and orders can be **subscribed to**. The server sends `notifications/resources/updated` when the status changes, a dish sells out, places fill, the rider leaves, the bag arrives or the bag is collected. It polls the database every `MCP_FEED_SECONDS`, so a change made from any screen is caught.
+- Prompts: `plan_my_order`; for admins `weekly_college_review` and `why_was_this_run_late` (campus completion); for kitchen and admins `trace_missing_bag`.
+
+**Bell's own AI goes through it too.** "Read a photo" on the College screen's mess-menu card sends the photo to `POST /admin/campuses/:id/mess-menu/read-photo`. That calls a **free OpenRouter model with two free fallbacks** (`nvidia/nemotron-3.5-super-vl:free`, then `google/gemma-4-31b-it:free`, then `google/gemma-4-26b-a4b-it:free`), with a short-lived MCP token for the admin. OpenRouter moves to the next model on a rate limit, downtime or error. The model may use only `preview_mess_menu` and `menu_factor_hint`, read from `/mcp`, so the server's own scoping applies. It fills the form and the app shows which model did it; the admin checks it and taps Save. Without `OPENROUTER_API_KEY` the endpoint answers `503 ai_unavailable` and the button is hidden.
+
+Free-model limits: 20 requests a minute and 50 a day per OpenRouter account (1,000 a day once 10 credits have been bought). One photo uses 2–5 requests. If OpenRouter answers "No endpoints found matching your data policy", allow free endpoints in the account's privacy settings. Free providers may keep or train on what they are sent, so send only notice-board photos (no personal data); the prompt holds the college name and today's date only.
+
+```bash
+npm run test:mcp      # OAuth, roles, scoping, elicitation, payment, subscriptions, mess menu, AI via MCP
+                      # (the OpenRouter adapter itself is in test:unit, against a local fake)
+                      # (needs a running seeded API; API_URL=http://localhost:3000 by default)
+```
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PUBLIC_URL` | `http://localhost:$PORT` | The address clients reach Bell at. It is the OAuth issuer and the `/mcp` resource, and must be `https` in production |
+| `MCP_FEED_SECONDS` | `3` | How often subscriptions check for changes |
+| `MCP_CALLS_PER_MINUTE` | `120` | Per-user limit on `/mcp` |
+| `MCP_SELF_URL` | `http://127.0.0.1:$PORT/mcp` | Where Bell's own AI features reach `/mcp` |
+| `OPENROUTER_API_KEY` | (none) | Turns on "Read a photo" |
+| `OPENROUTER_MODELS` | the three above | Comma-separated, at most 3: the first model, then fallbacks. Keep them `:free` (a paid fallback is billed) and able to read images and call tools |
+| `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | For tests or a proxy |
+| `AI_ENABLED` | `true` | `false` turns Bell's own AI features off |
+
+## Bell inside the Swiggy app (`src/integration/`)
+
+Bell is a feature of the Swiggy app. Swiggy owns the customer's identity, payment, order history and notifications; Bell owns campus runs. Full contract and bridge protocol: [`../web/INTEGRATION.md`](../web/INTEGRATION.md).
+
+| Piece | Where | What it does |
+|---|---|---|
+| Signing | `integration/platform.ts` | HMAC-SHA256 over timestamp, method, path and raw body, both directions, 5-minute window. `PlatformClient` sends Bell's calls (logged instead when `SWIGGY_PLATFORM_URL` is unset). |
+| Session exchange | `POST /integration/v1/session` → `IntegrationService.exchange` | Swiggy user → Bell session (12 h). Keyed by `users.swiggy_user_id`; links an existing account with the same phone; adopts the person's Swiggy MCP token (`SwiggyAuth.adoptHostToken`). |
+| Swiggy Pay | `SwiggyPayGateway` (`common/gateway.ts`), `GET /integration/v1/checkouts/:id`, `POST /integration/v1/payments` | The default payment rail. Swiggy reads the amount from Bell and reports the result, signed and idempotent per event. Refunds go to `/bell/v1/refunds` with Bell's refund id as the idempotency key. |
+| Order history | `PlatformSyncService` (scheduler step `swiggyOrders`) | Sends Swiggy the paid orders whose status changed since `order_platform_sync` last recorded them. No status change in Bell has to call Swiggy itself. |
+| Push | `NotifyService.dispatch` | Push messages for Swiggy customers go to `/bell/v1/notifications` instead of FCM or WhatsApp. |
+| Accounts | `AuthService.verifyOtp` | Outside development, phone sign-in never creates an account (`403 use_swiggy_app`): customers come only from Swiggy; partner staff are added by ops. |
+| Development | `POST /integration/v1/dev/session`, stand-in `/__issue`, `/bell/v1/*`, `/__platform` | Plays Swiggy's backend locally; the stand-in verifies Bell's signatures and records what it received. |
+
+Tests: `test/unit/swiggy-platform.test.ts` (signing, replay, status mapping), `test/api/integration.test.ts` (the contract against a running API).
+
+## Swiggy's MCP inside Bell (Bell as an MCP client)
+
+Bell uses [Swiggy's official MCP servers](https://mcp.swiggy.com/builders/docs/) (Food, Instamart, Dineout) inside Bell's own screens. Students use their **own** Swiggy account. Ops use the Swiggy account they link, which acts as Bell's own (for scouting and batch orders). Every use listed in `doc.txt` is built:
+
+| # | Where | What people see | Swiggy tools |
+|---|---|---|---|
+| 1 | Run page, **"Bell or Swiggy?"** | Each run dish beside the same dish's live Swiggy price. Kitchens that ops linked are read from their own Swiggy menu, and other restaurant kitchens are found by dish name | `get_restaurant_menu`, `search_menu` |
+| 2 | Cart, **"Same dishes on Swiggy"** | "Bell saves you ₹X": Bell fills the student's Swiggy cart, reads Swiggy's full bill (delivery, taxes), then empties it again. It only does this when their Swiggy cart is empty | `update_food_cart`, `get_food_cart`, `flush_food_cart` |
+| 3 | Run page when a run is full, closed or cancelled | Restaurants near them, a menu, their Swiggy cart, then **"Pay in Swiggy app"** or **"Order from Bell"**: a backup order placed only after they pick a payment method, tick that it can't be cancelled, and confirm the exact total. UPI is paid on Swiggy's page, then Bell confirms the order | `search_restaurants`, `get_payment_options`, `place_food_order`, `check_payment_status`, `confirm_order` |
+| 4 | Orders, **"On Swiggy"** | Live status and ETA of their Swiggy and Instamart orders, refreshed every 30 s | `get_food_orders`, `track_food_order`, `get_food_delivery_status`, `get_orders` |
+| 5 | Account | "Save my Bell desk as a Swiggy address", so ordinary Swiggy orders come to the same desk | `create_address`, `get_addresses` |
+| 6 | Swiggy menu sheet | The restaurant's coupons, applied to their Swiggy cart | `fetch_food_coupons`, `apply_food_coupon` |
+| 7 | Run page, **"My usual"** | Dishes on this run they have ordered on Swiggy before. Read once when they tap it, never kept | `get_food_orders` |
+| 8 | `/topups` | Instamart: search, go-to items, cart, then checkout after confirmation | `search_products`, `your_go_to_items`, `update_cart`, `get_cart`, `checkout` |
+| 9 | `/outing` | Dineout near the college: free table slots for the next 7 days, booked in their account. Prepaid-deal slots are shown but left to the Swiggy app | `search_restaurants_dineout`, `get_available_slots`, `book_table` |
+| 10 | Home, **"Ask Bell"** | "something spicy under ₹150 for tonight", typed or spoken, read by **plain rules, no AI model** (budget, veg, taste, kind, time, dish words). It shows how it read the request | (Bell's own runs) |
+| 11 | Partner › Ops, **"Find kitchens near a college"** | Swiggy restaurants near the college's pickup points, with rating, distance and ETA. "Link to…" records a Bell kitchen's public Swiggy restaurant id (`kitchens.swiggy_restaurant_id`) | `search_restaurants` |
+| 12 | Partner › Ops, **"Batch order on Swiggy"** | A run's paid dishes for one kitchen, matched to its Swiggy menu, filled into Bell's Swiggy cart, then ordered to the desk after a person confirms the exact total. Audited against the run | `get_restaurant_menu`, `update_food_cart`, `place_food_order` |
+| 13 | The student's own assistant | Bell's MCP prompt `bell_run_or_swiggy`: tonight's Bell run first, then normal Swiggy (with Swiggy's own MCP connected) when the run is closed. Both prices are shown, and nothing is ordered without a yes | (Bell MCP + Swiggy MCP) |
+| 14 | Everywhere | A "Test data" chip whenever Bell talks to the stand-in or Swiggy staging | — |
+| 15 | `npm run swiggy:sample -- --phone <bell user>` | Pulls a few staging (or stand-in) restaurants and dishes into `seed/swiggy-sample.json` for realistic seed menus. Refuses production | `search_restaurants`, `get_restaurant_menu` |
+
+Dish matching between Bell and Swiggy uses plain word rules, with no AI (`src/swiggy/match.ts`, unit-tested). The new features use no AI at all. The only AI left in Bell is the optional mess-menu photo reader, which runs only when an admin uploads a photo and `OPENROUTER_API_KEY` is set.
+
+**Money switches** (`src/swiggy/flags.ts`):
+
+| Server (`SWIGGY_MCP_URL`) | Orders, Instamart checkout, Dineout bookings (`SWIGGY_ORDERING`) | Batch orders (`SWIGGY_BATCH_ORDERS`) |
+|---|---|---|
+| Stand-in (localhost) | on | on |
+| Swiggy staging (`*staging*` host, or `SWIGGY_ENV=staging`) | on | on |
+| Production `mcp.swiggy.com` | **off** until set to `on` (after Swiggy approves production access) | **off** until set to `on` (only with Swiggy's written permission) |
+
+Turning one off hides its button in the app and makes its API answer `403 swiggy_ordering_off`. "Pay in Swiggy app" always works.
+
+**Rules it keeps:**
+- **Nothing is ordered without a person confirming the exact amount.** The order endpoints need `confirm: true` and `expectedToPayPaise`. Bell re-reads the Swiggy cart, and if the total changed it answers `409 swiggy_price_changed` and asks again. Payment methods come from Swiggy, and Bell never sees card or UPI details.
+- **One audit line per order or booking Bell places** (`audit_logs`: who, Swiggy's order or booking id, amount). Nothing else Swiggy returns is stored.
+- **It never replaces or loses a Swiggy cart without asking.** Filling an existing cart answers `409 swiggy_cart_not_empty` and the app asks "Replace it?". The savings check skips a cart that has items in it.
+- **No Swiggy data is stored** (Swiggy is the data fiduciary under DPDP). Addresses are held in memory for 10 minutes. A comparison is held in memory for 2 minutes. "My usual" reads order history only when the student taps it.
+- **Only tokens are kept, AES-256-GCM encrypted** (`swiggy_links`). Refresh tokens rotate on every use. If Swiggy ends the sign-in, the link is removed and the app asks to connect again.
+- **It follows Swiggy's operating guidance:** one MCP session per person and server (`/food`, `/im`, `/dineout`), 429 treated as "busy", results read from `structuredContent`, and at most 40 look-ups a minute per person (`SWIGGY_CALLS_PER_MINUTE`).
+- **Ops tools are ops-only** (`/ops/swiggy/*`, `ops_admin`).
+- **"Powered by Swiggy"** stays visible from discovery to the cart.
+
+**Signing in:** OAuth 2.1 with PKCE (S256) and dynamic client registration at Swiggy. People enter their Swiggy phone and OTP on Swiggy's page; Bell never sees them. The PKCE verifier travels encrypted inside the signed `state`, so an unfinished sign-in leaves nothing behind.
+
+**Access:** Swiggy reviews third-party apps before giving staging, then production, access (mcp.swiggy.com/builders/access). Its redirect URIs must match exactly: Swiggy allows `http://localhost` callbacks, and other hosts need `builders@swiggy.in`. Until Bell is approved, use the **stand-in**: a local server for `/food`, `/im` and `/dineout` that follows Swiggy's documented contract, with invented, clearly labelled data. Its orders and bookings are pretend, and its UPI "payment" is a test page. It is not Swiggy and must never be deployed. The seed links the demo kitchens to the stand-in's restaurants (`si-201`…`si-204`).
+
+```bash
+npm run swiggy:stand-in                                  # http://localhost:3901
+SWIGGY_MCP_URL=http://localhost:3901 npm run dev         # in another terminal (or put it in .env)
+npm run test:mcp                                         # includes test/mcp/swiggy.test.ts (needs both running; set SWIGGY_CALLS_PER_MINUTE=1000 on the API)
+```
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SWIGGY_MCP_URL` | (off) | `https://mcp.swiggy.com` once approved, Swiggy staging, or the stand-in. Unset: every Swiggy card is hidden |
+| `SWIGGY_ORDERING` | on off production | Students may place orders, check out Instamart and book tables from Bell |
+| `SWIGGY_BATCH_ORDERS` | on off production | Ops may order run batches through Bell's Swiggy account |
+| `SWIGGY_ENV` | from the host | Set `staging` if the staging host name doesn't say so |
+| `SWIGGY_CALLS_PER_MINUTE` | 40 | Swiggy look-ups per person per minute |
+| `SWIGGY_REDIRECT_URI` | `$PUBLIC_URL/swiggy/callback` | Must be registered with Swiggy, exact match |
+| `SWIGGY_TOKEN_KEY` | derived from `JWT_SECRET` | Key for encrypting Swiggy tokens at rest. Set it in production; changing it means everyone reconnects |
+| `WEB_URL` | `PUBLIC_URL` | Where the browser returns after Swiggy sign-in, when the web app runs elsewhere (Vite dev: `http://localhost:5173`) |
+
+Not checked against the real Swiggy yet (no access): field names Swiggy's docs don't spell out. These are the `cartItems` item keys, the `place_food_order` / `checkout` / `book_table` arguments and results, the `create_address` fields, the Instamart cart item keys, and whether prices are in rupees. All are read and written in one place per server: `src/swiggy/swiggy.service.ts`, `instamart.service.ts` and `dineout.service.ts`.
+
+## Ledger MCP server (stdio, ops only)
+
+Read-only and unscoped: it sees every college and names. Use it only on an ops machine; deans and canteen managers should use the hosted `/mcp` above. Tools: `list_campuses`, `campus_month_report`, `kitchen_on_time`, `waste_report`, `pickup_point_density`, `trace_bag`, `runs_on_day`, `attendant_payouts`.
 
 ```bash
 npm run mcp:check        # starts it, lists the tools, calls two
@@ -133,7 +265,8 @@ Kept from v4: Run → DeliveryBatch (one handover point) → Slot (`orders`) →
 - **Razorpay**: implemented, but not tried against a live account (no keys here). The mock gateway is the default.
 - **Weather** in the forecast is fixed at 1.0. Machine learning comes after 8 weeks of data, as planned.
 - **Riders** are assigned at lock time (round robin). The architecture books them the day before.
-- **Automated tests**: `npm run test:unit` (domain rules, security config), `npm run test:api` (API, access matrix, campus isolation; needs a running seeded API), `npm run test:flow` (one full order-to-collection flow on a simulated clock) plus the smoke script. Checkout now locks the run and user rows, but race-condition tests need a real Postgres, not PGlite.
+- **MCP Apps UI widgets and sampling** are not used yet; Dineout and Instamart through Swiggy's MCP are not used yet, and the Swiggy client has been tested only against the stand-in (see *Swiggy's MCP inside Bell*).
+- **Automated tests**: `npm run test:mcp` (hosted MCP server, see above), `npm run test:unit` (domain rules, security config), `npm run test:api` (API, access matrix, campus isolation; needs a running seeded API), `npm run test:flow` (one full order-to-collection flow on a simulated clock) plus the smoke script. Checkout now locks the run and user rows, but race-condition tests need a real Postgres, not PGlite.
 - **Student verification**: joining a college means verifying an address at its email domain with a 6-digit code (codes expire in 10 minutes, 5 tries; 3 sends per user per 10 minutes and 5 per address per hour). One verified email belongs to one account; verifying it elsewhere moves it and tells the old account. The college code is a backup for colleges without email, with 5 wrong tries an hour. Before a pilot: connect an email provider in `src/common/email.ts`, set up SPF, DKIM and DMARC, test delivery to the pilot college's inboxes, and get legal advice on students under 18 (DPDP Act).
 
 ## Layout
@@ -143,7 +276,9 @@ src/db/schema.ts            all tables, enums, constraints
 src/domain/                 pure rules: pricing, time, codes, vehicles, forecast, trigger messages
 src/services/               business logic (orders, payments, fulfilment, scheduler, admin, Ledger queries)
 src/http/                   controllers (thin: validate with zod, call a service)
-src/mcp/ledger-server.ts    read-only MCP server
+src/mcp/                    hosted MCP server (bell-server, OAuth, live subscriptions) + stdio Ledger server
+src/ai/                     Bell's own AI features (free OpenRouter models, working through /mcp)
+src/swiggy/                 Swiggy MCP client (OAuth, sessions, features) + the local stand-in
 seed/                       reference data + 14-day replay
 scripts/                    smoke test, MCP check, in-memory Postgres, SQL helper
 drizzle/                    generated SQL migrations

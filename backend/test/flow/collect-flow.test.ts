@@ -9,6 +9,8 @@
  * runs forward through tomorrow, so run it LAST, after the API tests, then reseed:
  *   DATABASE_URL=postgres://postgres:postgres@localhost:5544/postgres npx vitest run test/flow
  */
+import { PlatformClient } from '../../src/integration/platform';
+import { PlatformSyncService } from '../../src/integration/platform-sync.service';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, inArray } from 'drizzle-orm';
 import * as s from '../../src/db/schema';
@@ -52,13 +54,14 @@ beforeAll(async () => {
   [run] = await db.select().from(s.runs).where(and(eq(s.runs.campusId, campus.id), eq(s.runs.serviceDate, tomorrow), eq(s.runs.name, 'Night run')));
   if (!run) throw new Error(`No Night run for ${tomorrow}: seed the test database first`);
   clock = new ManualClock(addMin(run.opensAt, 1));
-  const notify = new NotifyService(db, clock); notify.silent = true;
+  const platform = new PlatformClient(); platform.silent = true;
+  const notify = new NotifyService(db, clock, platform); notify.silent = true;
   const catalog = new CatalogService(db, clock);
   const gateway = new MockGateway();
   payments = new PaymentsService(db, clock, gateway, notify);
   orders = new OrdersService(db, clock, gateway, catalog, payments, notify);
   fulfilment = new FulfilmentService(db, clock, notify);
-  scheduler = new SchedulerService(db, clock, catalog, notify, payments, orders, fulfilment);
+  scheduler = new SchedulerService(db, clock, catalog, notify, payments, orders, fulfilment, new PlatformSyncService(db, clock, platform));
   share = new ShareService(db, clock, catalog, orders);
   const [opsUser] = await db.select().from(s.users).where(eq(s.users.phone, '9000099999'));
   ops = { id: opsUser.id, phone: opsUser.phone, name: opsUser.name, campusId: null, roles: [{ role: 'ops_admin', campusId: null, kitchenId: null, handoverPointId: null }] } as any;

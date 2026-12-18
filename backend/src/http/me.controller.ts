@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { Auth, Me, Principal } from '../common/auth';
 import { parse, zUuid } from '../common/validate';
@@ -7,6 +7,7 @@ import { FulfilmentService } from '../services/fulfilment.service';
 import { OrdersService } from '../services/orders.service';
 import { PaymentsService } from '../services/payments.service';
 import { ShareService } from '../services/share.service';
+import { SuggestService } from '../services/suggest';
 
 const orderBody = z.object({
   runId: zUuid,
@@ -21,8 +22,14 @@ const orderBody = z.object({
 export class MeController {
   constructor(
     private account: AccountService, private ordersSvc: OrdersService, private share: ShareService,
-    private fulfilment: FulfilmentService, private payments: PaymentsService,
+    private fulfilment: FulfilmentService, private payments: PaymentsService, private suggestSvc: SuggestService,
   ) {}
+
+  /** "Ask Bell": dishes on runs the student can still order, read from plain words. No AI model. */
+  @Get('me/suggest')
+  suggest(@Me() p: Principal, @Query() q: unknown) {
+    return this.suggestSvc.suggest(p.id, parse(z.object({ q: z.string().trim().min(2).max(200) }), q).q);
+  }
 
   // ---- Account ----
   @Get('me') me(@Me() p: Principal) { return this.account.me(p.id); }

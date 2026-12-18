@@ -22,19 +22,47 @@ import { MeController } from './http/me.controller';
 import { PaymentsController } from './http/payments.controller';
 import { DeskController, KitchenController, RiderController } from './http/ops.controller';
 import { AdminController, OpsController, ReportsController } from './http/admin.controller';
+import { McpOAuthProvider } from './mcp/oauth';
+import { McpLiveFeed } from './mcp/live-feed';
+import { McpHttpService } from './mcp/mcp-http.service';
+import { AI_MODEL, AiService, MCP_TOKEN_MINTER, openRouterModel } from './ai/ai.service';
+import { SwiggyAuth } from './swiggy/swiggy-auth';
+import { SwiggyMcp } from './swiggy/swiggy-mcp';
+import { SwiggyService } from './swiggy/swiggy.service';
+import { SwiggyCompareService } from './swiggy/swiggy-compare.service';
+import { InstamartService } from './swiggy/instamart.service';
+import { DineoutService } from './swiggy/dineout.service';
+import { SwiggyOpsService } from './swiggy/swiggy-ops.service';
+import { SuggestService } from './services/suggest';
+import { DineoutController, InstamartController, SwiggyCallbackController, SwiggyController, SwiggyOpsController } from './http/swiggy.controller';
+import { IntegrationController, SwiggySignedGuard } from './http/integration.controller';
+import { IntegrationService } from './integration/integration.service';
+import { PlatformClient } from './integration/platform';
+import { PlatformSyncService } from './integration/platform-sync.service';
 
 const POOL = Symbol('POOL');
 
 @Module({
   imports: [JwtModule.register({ secret: process.env.JWT_SECRET || (isDevelopment() ? 'dev-only-secret' : undefined), signOptions: { expiresIn: '30d' } })],
-  controllers: [PublicController, MeController, PaymentsController, KitchenController, RiderController, DeskController, AdminController, OpsController, ReportsController],
+  controllers: [PublicController, MeController, PaymentsController, KitchenController, RiderController, DeskController, AdminController, OpsController, ReportsController, SwiggyController, InstamartController, DineoutController, SwiggyOpsController, SwiggyCallbackController, IntegrationController],
   providers: [
     { provide: POOL, useFactory: () => createPool() },
     { provide: DB, useFactory: (pool: Pool) => createDb(pool), inject: [POOL] },
     { provide: CLOCK, useClass: SystemClock },
     { provide: GATEWAY, useFactory: () => gatewayFromEnv() },
+    // Bell inside the Swiggy app: sessions, Swiggy Pay, order history and push go through Swiggy.
+    PlatformClient, PlatformSyncService, IntegrationService, SwiggySignedGuard,
     AuthGuard, EmailService, NotifyService, CatalogService, PaymentsService, OrdersService, FulfilmentService, ShareService,
     AccountService, AuthService, SchedulerService, AdminService,
+    // Bell as an MCP server (OAuth over phone OTP), and AI features that use it.
+    McpOAuthProvider, McpLiveFeed, McpHttpService,
+    { provide: MCP_TOKEN_MINTER, useExisting: McpOAuthProvider },
+    { provide: AI_MODEL, useFactory: () => openRouterModel() },
+    AiService,
+    // Bell as an MCP client of Swiggy, on each student's own Swiggy account.
+    SwiggyAuth, SwiggyMcp, SwiggyService, SwiggyCompareService, InstamartService, DineoutService, SwiggyOpsService,
+    // "Ask Bell": plain rules, no AI model.
+    SuggestService,
   ],
 })
 export class AppModule implements OnApplicationShutdown {

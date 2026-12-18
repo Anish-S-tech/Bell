@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, HandHelping } from 'lucide-react';
 import { CardSkeletons, Empty, ErrorState, Img, PageHeader, StatusPill } from '../components/ui';
 import { ScanSheet } from '../components/payment';
+import { SwiggyOrdersCard } from '../components/swiggy';
 import { api } from '../lib/api';
 import { img, kitchenImage } from '../lib/images';
 import { dateTime, rupees, time } from '../lib/format';
@@ -36,6 +37,8 @@ export default function Orders() {
         <button className={tab === 'active' ? 'on' : ''} onClick={() => setTab('active')}>Active</button>
         <button className={tab === 'past' ? 'on' : ''} onClick={() => setTab('past')}>Past orders</button>
       </div>
+
+      {tab === 'active' && <SwiggyOrdersCard />}
 
       {orders.error ? <ErrorState error={orders.error} retry={() => orders.refetch()} />
         : orders.isLoading ? <CardSkeletons n={3} />

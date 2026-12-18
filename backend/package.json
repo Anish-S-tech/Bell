@@ -19,7 +19,10 @@
     "test": "vitest run",
     "test:unit": "vitest run test/unit",
     "test:api": "vitest run test/api",
-    "test:flow": "vitest run --config vitest.flow.config.mts"
+    "test:flow": "vitest run --config vitest.flow.config.mts",
+    "test:mcp": "vitest run test/mcp",
+    "swiggy:sample": "tsx scripts/swiggy-sample-menus.ts",
+    "swiggy:stand-in": "tsx scripts/swiggy-stand-in.ts"
   },
   "license": "ISC",
   "dependencies": {

@@ -3,7 +3,7 @@ import { useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, MapPin, Footprints, Bike, Share2, Copy, ScanLine, PartyPopper, Receipt, Users, BellRing, XCircle } from 'lucide-react';
 import { ErrorState, Img, PageHeader, QR, Sheet, Skeleton, StatusPill, TempTag, useNow } from '../components/ui';
-import { ScanSheet } from '../components/payment';
+import { PaymentSheet, ScanSheet } from '../components/payment';
 import { api } from '../lib/api';
 import { dishImage, kitchenImage } from '../lib/images';
 import { countdown, dateTime, rupees, time, titleCase } from '../lib/format';
@@ -40,6 +40,8 @@ export default function OrderDetail() {
   const [delegate, setDelegate] = useState<DelegateCode | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  // ?pay=1: arriving from "pay in the Bell app" (an order placed from an AI assistant over MCP).
+  const [paying, setPaying] = useState(params.get('pay') === '1');
   const [alerts, setAlerts] = useState(() => typeof Notification !== 'undefined' ? Notification.permission : 'unsupported');
   const order = useQuery({
     queryKey: ['order', id], queryFn: () => api.order(id),
@@ -112,11 +114,20 @@ export default function OrderDetail() {
 
   return (
     <div className="page narrow order-page">
+      <PaymentSheet payment={paying ? o.pendingPayment : null} amountPaise={o.pendingPayment?.amountPaise ?? 0} label={`${o.kitchen.name} · ${o.run.name}`}
+        onPaid={() => { setPaying(false); params.delete('pay'); setParams(params, { replace: true }); refresh(); }}
+        onClose={() => { setPaying(false); params.delete('pay'); setParams(params, { replace: true }); }} />
       <PageHeader title={o.kitchen.name} sub={`${o.run.name} · ${o.pickupPoint.name}`} back="/orders" />
 
       <section className={`card status-hero tone-${h.tone}`}>
         <div className="row-between"><h2>{h.title}</h2><StatusPill s={o.status} /></div>
         <p>{h.sub}</p>
+        {o.status === 'pending_payment' && o.pendingPayment && (
+          <div className="row-gap pay-now">
+            <button className="btn grow" onClick={() => setPaying(true)}>Pay {rupees(o.pendingPayment.amountPaise)}</button>
+            <small className="muted">Holds your place until {time(o.pendingPayment.payBy)}</small>
+          </div>
+        )}
         {step >= 0 && (
           <ol className="timeline">
             {['Confirmed', 'Preparing', 'Packed', 'On the way', 'Ready to collect', 'Collected'].map((label, i) => (

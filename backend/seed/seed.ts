@@ -8,6 +8,8 @@
  * Usage: npm run db:reset   (drops, migrates and seeds)
  *        npm run db:seed    (on an empty, migrated database)
  */
+import { PlatformClient } from '../src/integration/platform';
+import { PlatformSyncService } from '../src/integration/platform-sync.service';
 import 'reflect-metadata';
 import 'dotenv/config';
 import { and, eq, inArray, sql, asc } from 'drizzle-orm';
@@ -108,7 +110,7 @@ async function insertStatic(db: Db, today: string) {
     const items = new Map<string, typeof s.menuItems.$inferSelect>();
     for (const k of cs.kitchens) {
       const [row] = await db.insert(s.kitchens).values({
-        campusId: campus.id, name: k.name, type: k.type, onSwiggy: k.onSwiggy ?? true, whatsappPhone: k.whatsappPhone ?? null,
+        campusId: campus.id, name: k.name, type: k.type, onSwiggy: k.onSwiggy ?? true, swiggyRestaurantId: k.swiggyId ?? null, whatsappPhone: k.whatsappPhone ?? null,
         rideMinutes: k.rideMinutes, maxBatch: k.maxBatch, opensAt: k.opensAt ?? null, closesAt: k.closesAt ?? null, commissionBp: k.commissionBp ?? 2000,
       }).returning();
       kitchens.set(k.key, row);
@@ -214,13 +216,14 @@ async function main() {
   const { ctxs, opsId } = await insertStatic(db, today);
 
   const clock = new ManualClock(istAt(addDays(today, -days), '00:00'));
-  const notify = new NotifyService(db, clock); notify.silent = true;
+  const platform = new PlatformClient(); platform.silent = true;
+  const notify = new NotifyService(db, clock, platform); notify.silent = true;
   const catalog = new CatalogService(db, clock);
   const gateway = new MockGateway();
   const payments = new PaymentsService(db, clock, gateway, notify);
   const orders = new OrdersService(db, clock, gateway, catalog, payments, notify);
   const fulfilment = new FulfilmentService(db, clock, notify);
-  const scheduler = new SchedulerService(db, clock, catalog, notify, payments, orders, fulfilment);
+  const scheduler = new SchedulerService(db, clock, catalog, notify, payments, orders, fulfilment, new PlatformSyncService(db, clock, platform));
   const share = new ShareService(db, clock, catalog, orders);
   const sim = new Sim(clock);
 
@@ -229,7 +232,7 @@ async function main() {
     if (principals.has(userId)) return principals.get(userId)!;
     const u = (await db.query.users.findFirst({ where: eq(s.users.id, userId) }))!;
     const roles = await db.select().from(s.staffRoles).where(eq(s.staffRoles.userId, userId));
-    const p: Principal = { id: u.id, phone: u.phone, name: u.name, campusId: u.campusId, roles: roles.map((r) => ({ role: r.role, campusId: r.campusId, kitchenId: r.kitchenId, handoverPointId: r.handoverPointId }) as RoleGrant) };
+    const p: Principal = { id: u.id, swiggyUserId: u.swiggyUserId, phone: u.phone, name: u.name, campusId: u.campusId, roles: roles.map((r) => ({ role: r.role, campusId: r.campusId, kitchenId: r.kitchenId, handoverPointId: r.handoverPointId }) as RoleGrant) };
     principals.set(userId, p);
     return p;
   }

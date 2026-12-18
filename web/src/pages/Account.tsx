@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, MapPin, Wallet, Bell, ReceiptText, Users, Briefcase, Info, LogOut, PiggyBank, BellRing, CheckCircle2, Clock4, Gift, Pencil } from 'lucide-react';
+import { ChevronRight, MapPin, Wallet, Bell, ReceiptText, Users, Briefcase, Info, LogOut, PiggyBank, BellRing, CheckCircle2, Clock4, Gift, Pencil, Sparkles, Copy } from 'lucide-react';
 import { CardSkeletons, Empty, ErrorState, Img, PageHeader, Sheet, Spinner } from '../components/ui';
-import { api } from '../lib/api';
+import { api, mcpUrl } from '../lib/api';
+import { SwiggyAccountCard } from '../components/swiggy';
 import { img } from '../lib/images';
 import { dateTime, initials, rupees, titleCase } from '../lib/format';
 import { useAuth } from '../state/auth';
@@ -71,6 +72,22 @@ export default function Account() {
         })}
       </nav>
 
+      <SwiggyAccountCard ops={isOps} />
+
+      {!host.embedded && (
+        <section className="card">
+          <h3><Sparkles size={18} /> Use Bell from your AI assistant</h3>
+          <p className="muted small">
+            Add this address as a custom connector in an MCP-capable assistant (in Claude: Settings → Connectors → Add custom connector) and sign in with this phone.
+            {isOps || isPartner ? ' It sees exactly what you see here, for your college only.' : ' It can find runs, check your cart and place orders after you confirm; you always pay here in Bell.'}
+          </p>
+          <div className="row-gap" style={{ marginTop: 10 }}>
+            <input className="input mono grow" readOnly value={mcpUrl()} aria-label="Bell MCP server address" onFocus={(e) => e.target.select()} />
+            <button className="btn btn-ghost" aria-label="Copy address" onClick={async () => { try { await navigator.clipboard.writeText(mcpUrl()); toast.ok('Copied'); } catch { toast.error(new Error('Copy failed: select the address and copy it')); } }}><Copy size={16} /></button>
+          </div>
+        </section>
+      )}
+
       <section className="card">
         <h3>Appearance</h3>
         {host.embedded ? <p className="muted small">Bell follows {host.hostName}'s light or dark mode.</p> : (
@@ -82,7 +99,10 @@ export default function Account() {
         )}
       </section>
 
-      <button className="btn btn-outline btn-block" onClick={() => { signOut(); nav('/login', { replace: true }); }}><LogOut size={18} /> {host.embedded ? 'Sign out of Bell' : 'Log out'}</button>
+      {/* Inside the Swiggy app the session is Swiggy's: signing out of Swiggy signs out of Bell. */}
+      {host.embedded
+        ? <p className="fine center">Signed in with your {host.hostName} account.</p>
+        : <button className="btn btn-outline btn-block" onClick={() => { signOut(); nav('/login', { replace: true }); }}><LogOut size={18} /> Log out</button>}
 
       <Sheet open={join} onClose={() => setJoin(false)} title="Join a group order"
         footer={<button className="btn btn-block btn-lg" disabled={code.trim().length < 6} onClick={() => { setJoin(false); nav(`/g/${code.trim().toUpperCase()}`); }}>Open group</button>}>

@@ -117,6 +117,12 @@
     this._post('theme', p);
   };
   BellTab.prototype.setInsets = function (insets) { this._post('insets', insets || {}); };
+  /**
+   * Answers Bell's 'checkout' event after your Swiggy Pay checkout closes: 'success', 'failed' or
+   * 'cancelled'. This only moves Bell's screen along; your backend's signed call to
+   * /integration/v1/payments is what marks the order paid.
+   */
+  BellTab.prototype.checkoutResult = function (checkoutId, status) { this._post('checkout-result', { checkoutId: checkoutId, status: status }); };
   /** Tell Bell the tab was shown or hidden. Showing it the first time loads it. */
   BellTab.prototype.setVisible = function (visible) {
     this.visible = !!visible;

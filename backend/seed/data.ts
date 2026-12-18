@@ -13,6 +13,8 @@ export type Lane = 'L1' | 'L2' | 'L3';
 export interface ItemSeed { name: string; category: 'meal' | 'snack' | 'drink' | 'dessert' | 'grocery'; price: number; temperature: 'hot' | 'cold' | 'frozen' | 'ambient'; hold?: number; light?: boolean }
 export interface KitchenSeed {
   key: string; name: string; type: 'restaurant' | 'canteen' | 'inside_outlet' | 'instamart'; onSwiggy?: boolean; whatsappPhone?: string;
+  /** Public Swiggy restaurant id. The si-* ids are the local Swiggy stand-in's (npm run swiggy:stand-in). */
+  swiggyId?: string;
   rideMinutes: number; maxBatch: number; opensAt?: string; closesAt?: string; commissionBp?: number; items: ItemSeed[];
 }
 export interface PointSeed { key: string; name: string; type: 'N1_canteen_shelf' | 'N2_drop_desk' | 'N3_restaurant_counter' | 'N4_inside_outlet'; lane: Lane; block?: string; kitchen?: string; hasFreezer?: boolean; womenOnly?: boolean; lat: number; lng: number }
@@ -76,7 +78,7 @@ export const CAMPUSES: CampusSeed[] = [
         ],
       },
       {
-        key: 'bowls', name: 'Bowl Theory Kitchen', type: 'restaurant', rideMinutes: 8, maxBatch: 60,
+        key: 'bowls', swiggyId: 'si-201', name: 'Bowl Theory Kitchen', type: 'restaurant', rideMinutes: 8, maxBatch: 60,
         items: [
           { name: 'Egg bhurji bowl', category: 'meal', price: 59, temperature: 'hot', hold: 45 },
           { name: 'Curd rice bowl', category: 'meal', price: 59, temperature: 'cold', light: true },
@@ -87,7 +89,7 @@ export const CAMPUSES: CampusSeed[] = [
         ],
       },
       {
-        key: 'wraps', name: 'Madras Wraps & Rolls', type: 'restaurant', rideMinutes: 10, maxBatch: 50,
+        key: 'wraps', swiggyId: 'si-202', name: 'Madras Wraps & Rolls', type: 'restaurant', rideMinutes: 10, maxBatch: 50,
         items: [
           { name: 'Kothu parotta', category: 'meal', price: 89, temperature: 'hot', hold: 40 },
           { name: 'Chicken wrap', category: 'meal', price: 79, temperature: 'hot', hold: 35 },
@@ -96,7 +98,7 @@ export const CAMPUSES: CampusSeed[] = [
         ],
       },
       {
-        key: 'kulfi', name: 'Kulfi & Shakes Corner', type: 'restaurant', rideMinutes: 6, maxBatch: 50,
+        key: 'kulfi', swiggyId: 'si-204', name: 'Kulfi & Shakes Corner', type: 'restaurant', rideMinutes: 6, maxBatch: 50,
         items: [
           { name: 'Rose milk', category: 'drink', price: 25, temperature: 'cold' },
           { name: 'Cold coffee', category: 'drink', price: 45, temperature: 'cold' },
@@ -115,7 +117,7 @@ export const CAMPUSES: CampusSeed[] = [
         ],
       },
       {
-        key: 'biryani', name: 'Kumaran Biryani Point', type: 'restaurant', rideMinutes: 0, maxBatch: 40, commissionBp: 1500,
+        key: 'biryani', swiggyId: 'si-203', name: 'Kumaran Biryani Point', type: 'restaurant', rideMinutes: 0, maxBatch: 40, commissionBp: 1500,
         items: [
           { name: 'Chicken biryani', category: 'meal', price: 150, temperature: 'hot', hold: 60 },
           { name: 'Mutton biryani', category: 'meal', price: 220, temperature: 'hot', hold: 60 },

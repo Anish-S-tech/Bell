@@ -16,6 +16,8 @@ export interface RoleGrant { role: Role; campusId: string | null; kitchenId: str
 
 export interface Principal {
   id: string;
+  /** Set for everyone who came in through the Swiggy app (every customer outside development). */
+  swiggyUserId: string | null;
   phone: string;
   name: string;
   campusId: string | null;
@@ -34,17 +36,15 @@ export class AuthGuard implements CanActivate {
     if (!header?.startsWith('Bearer ')) throw new UnauthorizedException({ code: 'unauthenticated', message: 'Log in first' });
     let sub: string;
     try {
-      sub = (await this.jwt.verifyAsync<{ sub: string }>(header.slice(7))).sub;
+      const payload = await this.jwt.verifyAsync<{ sub: string; aud?: string }>(header.slice(7));
+      // Tokens issued to MCP clients (aud "bell-mcp") work on /mcp only, never on the app's API.
+      if (payload.aud) throw new Error('wrong audience');
+      sub = payload.sub;
     } catch {
       throw new UnauthorizedException({ code: 'bad_token', message: 'Session expired; log in again' });
     }
-    const user = await this.db.query.users.findFirst({ where: eq(users.id, sub) });
-    if (!user) throw new UnauthorizedException({ code: 'bad_token', message: 'Account not found' });
-    const grants = await this.db.select().from(staffRoles).where(eq(staffRoles.userId, sub));
-    const principal: Principal = {
-      id: user.id, phone: user.phone, name: user.name, campusId: user.campusId,
-      roles: grants.map((g) => ({ role: g.role, campusId: g.campusId, kitchenId: g.kitchenId, handoverPointId: g.handoverPointId })),
-    };
+    const principal = await loadPrincipal(this.db, sub);
+    if (!principal) throw new UnauthorizedException({ code: 'bad_token', message: 'Account not found' });
     const needed = this.reflector.get<Role[] | undefined>(ROLES_KEY, ctx.getHandler())
       ?? this.reflector.get<Role[] | undefined>(ROLES_KEY, ctx.getClass());
     if (needed?.length && !principal.roles.some((r) => r.role === 'ops_admin' || needed.includes(r.role))) {
@@ -53,6 +53,17 @@ export class AuthGuard implements CanActivate {
     req.principal = principal;
     return true;
   }
+}
+
+/** The user and their staff grants: the identity every check in Bell runs against (API and MCP alike). */
+export async function loadPrincipal(db: Db, userId: string): Promise<Principal | null> {
+  const user = await db.query.users.findFirst({ where: eq(users.id, userId) });
+  if (!user) return null;
+  const grants = await db.select().from(staffRoles).where(eq(staffRoles.userId, userId));
+  return {
+    id: user.id, swiggyUserId: user.swiggyUserId, phone: user.phone, name: user.name, campusId: user.campusId,
+    roles: grants.map((g) => ({ role: g.role, campusId: g.campusId, kitchenId: g.kitchenId, handoverPointId: g.handoverPointId })),
+  };
 }
 
 /** @Auth() for any logged-in user, @Auth('attendant') to require a staff role. ops_admin passes every check. */

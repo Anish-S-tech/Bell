@@ -12,7 +12,19 @@ export interface BellEvents {
   haptic: { style: 'light' | 'medium' | 'success' | 'error' };
   'back-result': { id?: string; handled: boolean };
   error: { message: string; fatal: boolean };
+  /** Pay with Swiggy Pay: open your checkout for this id (read the amount server-side), then call checkoutResult. */
+  checkout: { checkoutId: string; amountPaise: number; label: string };
+  /** Open one of your own screens instead of Bell rebuilding it. */
+  'open-host': BellHostTarget;
 }
+
+/** Swiggy screens Bell hands over to. Ids are Swiggy's own. */
+export type BellHostTarget =
+  | { target: 'food-cart' }
+  | { target: 'restaurant'; restaurantId: string }
+  | { target: 'instamart'; query?: string }
+  | { target: 'dineout'; restaurantId?: string; query?: string }
+  | { target: 'orders' };
 
 export interface BellTabOptions {
   /** Where Bell is served, e.g. "https://bell.example.com/". Its origin must allow-list yours (VITE_HOST_ORIGINS). */
@@ -47,6 +59,8 @@ export declare class BellTab {
   setTheme(theme?: BellTheme, accent?: string | null): void;
   setInsets(insets: { top?: number; bottom?: number }): void;
   setVisible(visible: boolean): void;
+  /** Answers a 'checkout' event. Display only: the server-side payment call is what counts. */
+  checkoutResult(checkoutId: string, status: 'success' | 'failed' | 'cancelled'): void;
   /** Resolves true if Bell went back (or closed a sheet); false if the host should handle back. */
   back(): Promise<boolean>;
   destroy(): void;

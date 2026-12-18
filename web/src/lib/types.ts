@@ -9,7 +9,7 @@ export type RunStatus = 'scheduled' | 'open' | 'locked' | 'dispatched' | 'at_han
 
 export interface OtpRequest { sent: boolean; expiresInSeconds: number; devCode?: string }
 export interface LoginResult {
-  token: string; isNew: boolean; needsLocation: boolean;
+  token: string; isNew: boolean; needsLocation: boolean; expiresIn?: number;
   user: { id: string; name: string; phone: string; campusId: string | null; defaultHandoverPointId: string | null; roles: Role[] };
 }
 
@@ -75,8 +75,22 @@ export interface Quote {
   notes: string[];
 }
 export interface GatewayPayment {
+  /** 'swiggy_pay' (Bell inside the Swiggy app), or the legacy standalone rails 'razorpay' and 'mock'. */
   provider: string; providerOrderId: string; amountPaise: number;
-  checkout: { receipt?: string; upiIntent?: string; confirmUrl?: string; key?: string; order_id?: string; amount?: number; currency?: string; paidByCredit?: boolean };
+  checkout: {
+    receipt?: string; upiIntent?: string; confirmUrl?: string; key?: string; order_id?: string; amount?: number; currency?: string; paidByCredit?: boolean;
+    /** Swiggy Pay: only the id goes to the Swiggy app; Swiggy reads the amount from Bell. `simulated` on a development server. */
+    kind?: 'swiggy_pay'; checkoutId?: string; amountPaise?: number; simulated?: boolean;
+  };
+}
+/** How this Bell server runs inside Swiggy (GET /integration/v1/config). */
+export interface PlatformConfig {
+  platform: 'swiggy';
+  /** 'phone' appears only on development servers (demo accounts, tests). */
+  customerSignIn: ('swiggy' | 'phone')[];
+  payments: string;
+  simulatedSwiggy: boolean;
+  swiggyMcp: 'off' | 'stand-in' | 'staging' | 'production';
 }
 export interface OrderView {
   id: string; bagCode: string; status: OrderStatus; lane: Lane;
@@ -96,6 +110,8 @@ export interface OrderView {
     creditsEarned: { amountPaise: number; reason: string }[];
   };
   leavingAt: string | null; expectedArrivalAt: string | null; collectedAt: string | null; collectedBySomeoneElse: boolean;
+  /** Set while the order waits for payment, e.g. one placed from an AI assistant over MCP: pay it here. */
+  pendingPayment: (GatewayPayment & { payBy: string }) | null;
 }
 export interface CreatedOrder { order: OrderView; payment: GatewayPayment }
 export interface OrderListItem {
@@ -194,3 +210,80 @@ export interface OpsOverview {
 
 export interface KitchenMenuRow { runId: string; run: string; lockAt: string; status: RunStatus; menuItemId: string; item: string; kitchen: string; soldOut: boolean }
 export interface CancelResult { id: string; status: OrderStatus; refundPaise: number; creditReturnedPaise: number }
+
+/** Mess menu (College screen). menuFactor: how the meal moves Bell orders (1.0 = a normal day). */
+export interface MessMenuDay { menuDate: string; meal: 'breakfast' | 'lunch' | 'dinner'; dishes: string; menuFactor: number }
+export interface MessMenu { days: MessMenuDay[]; canReadPhoto: boolean }
+export interface MenuPhotoResult {
+  days: (MessMenuDay & { factorSource: 'given' | 'history' | 'default'; replaces: { dishes: string; menuFactor: number } | null; warnings: string[] })[];
+  problems: string[];
+  notes: string;
+  /** How the form was filled: the Bell MCP tools the model called. */
+  mcp: { endpoint: string; calls: { tool: string; ok: boolean }[] };
+  /** The free model(s) that answered (a fallback when the first was busy). */
+  models: string[];
+}
+
+/** The student's own Swiggy account, read live through Swiggy's MCP (never stored by Bell). */
+export interface SwiggyStatus {
+  available: boolean; linked: boolean;
+  /** The Swiggy account comes with the person's Swiggy session: no connect or disconnect in Bell. */
+  managed?: boolean;
+  /** stand-in (local test server), staging (Swiggy test data) or production (real orders, real money). */
+  environment: 'off' | 'stand-in' | 'staging' | 'production';
+  /** Bell may place Swiggy orders / Instamart checkouts / Dineout bookings for the student. */
+  ordering: boolean;
+  /** Ops may order a run batch through Bell's own Swiggy account. */
+  batchOrders: boolean;
+}
+export interface SwiggyAddresses { addresses: { id: string; label: string; line: string }[]; defaultAddressId: string | null }
+export interface SwiggyRestaurant {
+  id: string; name: string; cuisines: string[]; rating: number | null; ratings: string | null;
+  etaMinutes: number | null; etaRange: string | null; costForTwo: string | null; distanceKm: number | null; offer: string | null; imageUrl: string | null; veg: boolean;
+}
+export interface SwiggyMenu {
+  restaurant: { id: string; name: string; area: string | null; isOpen: boolean; eta: string | null; rating: string | null; costForTwo: string | null };
+  categories: { title: string; items: { id: string; name: string; description: string | null; pricePaise: number | null; veg: boolean; inStock: boolean; bestseller: boolean; imageUrl: string | null; customisable: boolean }[] }[];
+  page: number; hasMore: boolean;
+}
+export interface SwiggyCart {
+  empty: boolean; restaurant: { id: string | null; name: string | null } | null;
+  items: { menuItemId: string | null; name: string; quantity: number; totalPaise: number | null; veg: boolean | null }[];
+  pricing: { itemTotalPaise: number | null; deliveryPaise: number | null; deliveryStrikeoffPaise: number | null; taxesAndChargesPaise: number | null; couponDiscountPaise: number | null; toPayPaise: number | null };
+  couponApplied: string | null;
+}
+export interface SwiggyDish { id: string; name: string; pricePaise: number | null; veg: boolean; inStock: boolean; customisable: boolean; restaurant: { id: string; name: string; etaMinutes: number | null; rating: number | null } }
+export interface SwiggyCoupon { code: string; description: string; minOrderPaise: number | null }
+export interface SwiggyPlaced { orderId: string; state: 'awaiting_payment' | 'placed'; paymentUrl: string | null; toPayPaise: number | null; message: string | null }
+export interface SwiggyPaymentState { orderId: string; state: 'awaiting_payment' | 'placed' | 'payment_failed' }
+export interface SwiggyOrderCard {
+  orderId: string; restaurantName: string | null; items: { name: string; quantity: number }[]; toPayPaise: number | null;
+  status: string; statusMessage: string | null; etaMinutes: number | null; placedAt: string | null; active: boolean;
+}
+export interface SwiggyTrack { orderId: string; status: string; statusMessage: string | null; etaMinutes: number | null; deliveryPartnerAssigned: boolean; active: boolean }
+export interface SwiggyCompare {
+  runId: string; checkedAt: string;
+  dishes: { menuItemId: string; name: string; kitchenName: string; bellPricePaise: number; source: 'same_kitchen' | 'search' | null
+    swiggy: { restaurantId: string; restaurantName: string; itemId: string; name: string; pricePaise: number | null; inStock: boolean; customisable: boolean } | null }[];
+}
+export type SwiggySavings =
+  | { comparable: false; reason: string; unmatched: string[] }
+  | { comparable: true; restaurantName: string; bell: { foodPaise: number; feePaise: number; totalPaise: number }; swiggy: SwiggyCart['pricing']; savePaise: number | null;
+      lines: { name: string; quantity: number; bellPaise: number; swiggyPaise: number | null }[]; unmatched: string[] };
+export interface SwiggyUsual { suggestions: { menuItemId: string; name: string; pricePaise: number; kitchenName: string; timesOrdered: number; onSwiggyAs: string }[]; lookedAt: number }
+export interface InstamartProduct { spinId: string; name: string; brand: string | null; pack: string | null; pricePaise: number | null; mrpPaise: number | null; inStock: boolean }
+export interface InstamartCart { items: { spinId: string; name: string; quantity: number; totalPaise: number | null }[]; bill: { itemTotalPaise: number | null; deliveryPaise: number | null; handlingPaise: number | null; toPayPaise: number | null }; freeDeliveryAbovePaise: number | null }
+export interface DineoutRestaurant { id: string; name: string; cuisines: string[]; rating: number | null; costForTwo: string | null; area: string | null; distanceKm: number | null }
+export interface DineoutSlot { slotId: string; time: string; free: boolean; deal: string | null }
+export interface DineoutBooking { bookingId: string; restaurantName: string | null; date: string; time: string; guests: number; status: string }
+export interface ScoutResult { location: { latitude: number; longitude: number }; restaurants: (SwiggyRestaurant & { kitchenId: string | null })[]; kitchens: { id: string; name: string; swiggyRestaurantId: string | null }[] }
+export interface BatchPreview {
+  runId: string; runName: string;
+  kitchens: { kitchenId: string; kitchenName: string; swiggyRestaurantId: string | null; restaurantName: string | null; ready: boolean; note: string | null; estimatePaise: number | null
+    lines: { name: string; quantity: number; swiggy: { itemId: string; name: string; pricePaise: number | null } | null }[] }[];
+}
+export interface SuggestResult {
+  understood: { maxPaise: number | null; veg: boolean | null; tastes: string[]; kinds: string[]; when: string | null; words: string[] };
+  runsLookedAt: number;
+  dishes: { menuItemId: string; name: string; category: string; pricePaise: number; kitchenName: string; runId: string; runName: string; readyAt: string; orderBy: string; why: string[] }[];
+}

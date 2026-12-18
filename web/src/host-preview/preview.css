@@ -119,3 +119,12 @@ p { margin: 0; }
   .device-note { display: none; }
   .statusbar { display: none; }
 }
+
+/* Swiggy Pay checkout (preview of the host's own sheet) */
+.host-pay { position: absolute; inset: 0; z-index: 30; background: rgba(0, 0, 0, .45); display: flex; align-items: flex-end; }
+.host-pay-card { width: 100%; background: #fff; color: #1b1e24; border-radius: 18px 18px 0 0; padding: 18px 18px 22px; display: grid; gap: 8px; font-size: 14px; }
+.host-pay-card small { color: #7e808c; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; font-size: 11px; }
+.host-pay-card strong { font-size: 26px; }
+.host-pay-card label { display: flex; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid #eee; }
+.host-pay-go { background: var(--accent, #fc8019); color: #fff; font-weight: 800; border: 0; border-radius: 12px; padding: 13px; font-size: 15px; cursor: pointer; margin-top: 6px; }
+.host-pay-row { display: flex; justify-content: space-between; }

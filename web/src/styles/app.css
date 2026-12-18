@@ -756,3 +756,89 @@ p { margin: 0; }
 .ops-table tbody tr:hover, .ops-table tbody tr:focus-visible { background: var(--brand-soft); outline: none; }
 .ops-table small.block { display: block; font-size: 11.5px; margin-top: 2px; }
 .bad-text { color: var(--bad); font-weight: 600; }
+
+/* College: mess menu (typed, or read from a photo by Claude through Bell MCP) */
+.mess-menu .notice p + p { margin-top: 6px; }
+.mess-table { width: 100%; border-collapse: collapse; font-size: 13.5px; min-width: 620px; }
+.mess-table th { text-align: left; font-size: 12px; color: var(--mute); font-weight: 700; padding: 6px 6px; border-bottom: 1px solid var(--line-soft); }
+.mess-table td { padding: 6px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+.mess-table td:nth-child(1) { width: 150px; } .mess-table td:nth-child(2) { width: 120px; } .mess-table td:nth-child(4) { width: 96px; }
+.mess-table small.block { display: block; font-size: 11.5px; margin-top: 3px; }
+.input.input-sm { min-height: 36px; padding: 6px 10px; font-size: 14px; border-radius: 9px; }
+label.btn.disabled { opacity: .55; pointer-events: none; }
+.pay-now { margin-top: 12px; align-items: center; }
+
+/* Swiggy inside Bell (the student's own Swiggy account, through Swiggy's MCP) */
+.swiggy-badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--ink-2); white-space: nowrap; }
+.swiggy-mark { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; background: #fc8019; color: #fff; font-size: 12px; font-weight: 800; }
+.swiggy-card h3 { margin: 0; }
+.swiggy-card > p, .swiggy-card > button { margin-top: 10px; }
+.swiggy-controls { margin: 12px 0 8px; flex-wrap: wrap; }
+.swiggy-controls select { max-width: 100%; }
+.swiggy-list { list-style: none; margin: 0; padding: 0; }
+.swiggy-row { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; padding: 10px 4px; border-bottom: 1px solid var(--line-soft); background: none; }
+.swiggy-row:hover, .swiggy-row:focus-visible { background: var(--brand-soft); }
+.swiggy-row small.block { display: block; margin-top: 2px; }
+.swiggy-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 13px; color: var(--ink-2); }
+.swiggy-meta span { display: inline-flex; align-items: center; gap: 3px; }
+.swiggy-cat h4 { margin: 16px 0 4px; font-size: 14px; }
+.swiggy-dish { padding: 8px 0; border-bottom: 1px solid var(--line-soft); gap: 10px; }
+.swiggy-dish small.block { display: block; }
+.veg-dot { display: inline-block; width: 10px; height: 10px; border: 1.5px solid; border-radius: 2px; vertical-align: middle; position: relative; }
+.veg-dot.veg { color: #1b8a3a; } .veg-dot.nonveg { color: #b3261e; }
+.veg-dot::after { content: ''; position: absolute; inset: 2px; border-radius: 50%; background: currentColor; }
+.swiggy-cart ul { list-style: none; padding: 0; margin: 8px 0; }
+.swiggy-cart li { padding: 4px 0; }
+.swiggy-bill { margin: 10px 0; border-top: 1px dashed var(--line-2); padding-top: 8px; }
+.swiggy-bill > div { display: flex; justify-content: space-between; padding: 3px 0; font-size: 14px; }
+.swiggy-bill .total { font-weight: 800; border-top: 1px solid var(--line-soft); margin-top: 4px; padding-top: 6px; }
+.ok-text { color: var(--ok-ink, #1b8a3a); }
+
+/* An input that grows inside a row sits beside its button instead of wrapping under it. */
+.row-gap > .input.grow, .row-gap > form.grow { width: auto; flex: 1 1 180px; min-width: 0; }
+.row-gap > form.grow { display: flex; gap: 10px; align-items: center; }
+.row-gap > form.grow > .input { width: auto; flex: 1 1 auto; min-width: 0; }
+.swiggy-cart { margin-top: 12px; }
+.swiggy-account .btn { margin-top: 10px; }
+
+/* ---- Swiggy features from doc.txt (compare, savings, ordering, tracking, Instamart, Dineout, ops) ---- */
+.swiggy-compare, .swiggy-savings, .swiggy-orders, .ask-bell { display: grid; gap: 10px; }
+.swiggy-compare h3, .ask-bell h3, .swiggy-orders h3 { display: flex; align-items: center; gap: 6px; }
+.compare-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.compare-table th { text-align: left; font-weight: 600; color: var(--mute); font-size: 12px; padding: 6px 8px 6px 0; border-bottom: 1px solid var(--line); }
+.compare-table td { padding: 8px 8px 8px 0; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+.compare-table td small.block, .swiggy-orders small.block { display: block; }
+.savings-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.savings-compare > div { display: grid; gap: 2px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--bg-2); }
+.savings-compare b { font-size: 18px; }
+.swiggy-checkout { display: grid; gap: 10px; margin-top: 10px; }
+.pay-methods { display: flex; flex-wrap: wrap; gap: 8px; border: 0; padding: 0; margin: 0; }
+.pay-method { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: 999px; cursor: pointer; font-size: 14px; }
+.pay-method.on { border-color: var(--brand); background: var(--brand-soft); }
+.swiggy-checkout .check { display: flex; gap: 8px; align-items: flex-start; line-height: 1.4; }
+.swiggy-checkout .check input { margin-top: 3px; }
+.ok-notice { background: var(--ok-soft); color: var(--ok-ink); border-radius: var(--r-sm); padding: 10px 12px; }
+.swiggy-coupons { display: grid; gap: 6px; margin: 8px 0; }
+.swiggy-coupons .coupon { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px dashed var(--brand-line); border-radius: var(--r-sm); background: var(--brand-soft); }
+.swiggy-order { padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
+.swiggy-order:last-of-type { border-bottom: 0; }
+.swiggy-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.swiggy-links .btn { margin-top: 0; }
+.swiggy-list.usual li { padding: 8px 0; gap: 10px; }
+.ask-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.ask-list a { padding: 8px 10px; border-radius: var(--r-sm); color: inherit; text-decoration: none; gap: 10px; }
+.ask-list a:hover { background: var(--bg-2); }
+.ask-list small.block { display: block; }
+.ask-bell .btn.on { color: var(--brand); border-color: var(--brand); }
+.batch-kitchen { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 6px; display: grid; gap: 8px; }
+.batch-kitchen ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+
+/* ---------- Bell inside the Swiggy app: sign-in states ---------- */
+.sso-wait { display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; padding: 28px 0 8px; }
+.sso-wait h2 { margin: 0; }
+.sso-wait .btn { margin-top: 6px; }
+.dev-signin { margin-top: 28px; border-top: 1px solid var(--line); padding-top: 14px; }
+.dev-signin summary { cursor: pointer; font-size: 13px; color: var(--mute); font-weight: 600; }
+.dev-signin[open] summary { margin-bottom: 16px; }
+.in-swiggy-card { background: var(--bg-2); border-radius: var(--r-sm, 12px); padding: 16px 18px; }
+.in-swiggy-card h2 { margin: 0 0 6px; font-size: 20px; }

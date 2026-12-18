@@ -109,6 +109,11 @@ export const kitchens = pgTable('kitchens', {
   name: text('name').notNull(),
   type: kitchenType('type').notNull(),
   onSwiggy: boolean('on_swiggy').notNull().default(true),
+  /**
+   * The kitchen's public Swiggy restaurant id, set by ops after scouting. Lets Bell show the
+   * kitchen's live Swiggy menu and prices next to the run. A public id, not Swiggy user data.
+   */
+  swiggyRestaurantId: text('swiggy_restaurant_id'),
   /** Hotels not on Swiggy get the run sheet on WhatsApp (SS-6). */
   whatsappPhone: text('whatsapp_phone'),
   /** SYS-031: kitchens used for runs must be within a 12-minute ride. */
@@ -144,6 +149,12 @@ export const handoverPoints = pgTable('handover_points', {
 
 export const users = pgTable('users', {
   id: id(),
+  /**
+   * The person's Swiggy account. Bell is a feature of the Swiggy app, so customers arrive
+   * through Swiggy's session exchange and are keyed by this id. Null only for partner staff
+   * who sign in to the partner console with a phone code, and for development accounts.
+   */
+  swiggyUserId: text('swiggy_user_id').unique(),
   phone: text('phone').notNull().unique(),
   name: text('name').notNull(),
   /** Self-declared and optional: for college reports only, never used to allow or refuse anything. */
@@ -648,4 +659,77 @@ export const auditLogs = pgTable('audit_logs', {
   before: jsonb('before'),
   after: jsonb('after'),
   occurredAt: ts('occurred_at').notNull().defaultNow(),
+});
+
+// ---------- I. MCP (Bell as an MCP server, OAuth 2.1 over phone OTP) ----------
+/** OAuth clients that registered themselves (dynamic client registration): Claude, ChatGPT, partner systems. */
+export const mcpClients = pgTable('mcp_clients', {
+  clientId: text('client_id').primaryKey(),
+  /** The full registration as the MCP SDK returns it (redirect URIs, name, secret hash if any). */
+  info: jsonb('info').notNull(),
+  createdAt: createdAt(),
+});
+
+/** One-time authorization codes (PKCE). Stored hashed, valid for 5 minutes. */
+export const mcpAuthCodes = pgTable('mcp_auth_codes', {
+  codeHash: text('code_hash').primaryKey(),
+  clientId: text('client_id').notNull().references(() => mcpClients.clientId),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  codeChallenge: text('code_challenge').notNull(),
+  redirectUri: text('redirect_uri').notNull(),
+  scopes: text('scopes').array().notNull(),
+  resource: text('resource'),
+  expiresAt: ts('expires_at').notNull(),
+  usedAt: ts('used_at'),
+  createdAt: createdAt(),
+});
+
+/** Refresh tokens, stored hashed so they can be revoked. Access tokens are short-lived JWTs. */
+export const mcpRefreshTokens = pgTable('mcp_refresh_tokens', {
+  id: id(),
+  tokenHash: text('token_hash').notNull().unique(),
+  clientId: text('client_id').notNull().references(() => mcpClients.clientId),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  scopes: text('scopes').array().notNull(),
+  resource: text('resource'),
+  expiresAt: ts('expires_at').notNull(),
+  revokedAt: ts('revoked_at'),
+  createdAt: createdAt(),
+}, (t) => [index('mcp_refresh_user_idx').on(t.userId)]);
+
+// ---------- J. Swiggy MCP (Bell as a client, on each student's own Swiggy account) ----------
+// Only the OAuth registration and each student's tokens (encrypted) are kept. Swiggy data
+// (restaurants, menus, carts, addresses) is read live for the task at hand and never stored:
+// Swiggy is the data fiduciary under DPDP and Bell processes it only for the student's request.
+
+/** Bell's own OAuth client at a Swiggy MCP authorization server (dynamic client registration). */
+export const swiggyClients = pgTable('swiggy_clients', {
+  /** Authorization server + redirect URI: one registration per pair. */
+  key: text('key').primaryKey(),
+  clientId: text('client_id').notNull(),
+  createdAt: createdAt(),
+});
+
+/** A student's link to their own Swiggy account. Tokens are AES-GCM encrypted at rest. */
+export const swiggyLinks = pgTable('swiggy_links', {
+  userId: uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  clientKey: text('client_key').notNull().references(() => swiggyClients.key, { onDelete: 'cascade' }),
+  accessTokenEnc: text('access_token_enc').notNull(),
+  refreshTokenEnc: text('refresh_token_enc'),
+  expiresAt: ts('expires_at').notNull(),
+  createdAt: createdAt(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+});
+
+// ---------- K. Swiggy platform (Bell inside the Swiggy app) ----------
+
+/**
+ * What Swiggy's order history was last told about each Bell order. The scheduler compares
+ * this with the order's live status and sends Swiggy only the changes, so no status change
+ * anywhere in Bell needs to remember to tell Swiggy.
+ */
+export const orderPlatformSync = pgTable('order_platform_sync', {
+  orderId: uuid('order_id').primaryKey().references(() => orders.id, { onDelete: 'cascade' }),
+  status: orderStatus('status').notNull(),
+  syncedAt: ts('synced_at').notNull().defaultNow(),
 });

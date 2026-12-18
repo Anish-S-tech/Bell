@@ -8,6 +8,10 @@ import { notFound } from '../common/errors';
 import { parse, zDate, zPhone, zUuid } from '../common/validate';
 import { AdminService } from '../services/admin.service';
 import * as ledger from '../services/ledger-queries';
+import { messMenuBetween } from '../services/mess-menu';
+import { AiService, aiConfigured } from '../ai/ai.service';
+import { campuses } from '../db/schema';
+import { eq } from 'drizzle-orm';
 import { addDays, istDate } from '../domain/time';
 
 const zTime = z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/);
@@ -17,7 +21,7 @@ const zMonth = z.string().regex(/^\d{4}-\d{2}$/);
 @Controller('admin')
 @Auth('campus_admin', 'college_admin')
 export class AdminController {
-  constructor(private admin: AdminService) {}
+  constructor(private admin: AdminService, private ai: AiService, @Inject(DB) private db: Db) {}
 
   /** College kill switch per lane (SYS-060). */
   @Patch('campuses/:id/lanes/:lane')
@@ -74,7 +78,29 @@ export class AdminController {
     return this.admin.upsertMenuItem(p, parse(zUuid, id), parse(zUuid, itemId), b);
   }
 
-  /** Mess menu, typed in by ops when it changes. */
+  /** The saved mess menu (default: today and the next 13 days), and whether photos can be read. */
+  @Get('campuses/:id/mess-menu')
+  async messMenu(@Me() p: Principal, @Param('id') id: string, @Query() q: unknown) {
+    const campusId = parse(zUuid, id); assertCampusAdmin(p, campusId);
+    const v = parse(z.object({ from: zDate.optional(), to: zDate.optional() }), q);
+    const from = v.from ?? istDate();
+    return { days: await messMenuBetween(this.db, campusId, from, v.to ?? addDays(from, 13)), canReadPhoto: aiConfigured() };
+  }
+
+  /**
+   * Reads a photo of the mess notice board into a preview through Bell's MCP server
+   * (see AiService). Saves nothing: the admin reviews the rows, then PUTs them below.
+   */
+  @Post('campuses/:id/mess-menu/read-photo')
+  async readMenuPhoto(@Me() p: Principal, @Param('id') id: string, @Body() body: unknown) {
+    const campusId = parse(zUuid, id);
+    const b = parse(z.object({ imageBase64: z.string().min(100).max(2_900_000), mediaType: z.enum(['image/jpeg', 'image/png', 'image/webp']) }), body);
+    const campus = await this.db.query.campuses.findFirst({ where: eq(campuses.id, campusId) });
+    if (!campus) throw notFound('Campus');
+    return this.ai.readMessMenuPhoto(p, { id: campus.id, code: campus.code, name: campus.name }, { data: b.imageBase64, mediaType: b.mediaType });
+  }
+
+  /** Mess menu, typed in by ops or read from a photo, then reviewed. */
   @Put('campuses/:id/mess-menu')
   mess(@Me() p: Principal, @Param('id') id: string, @Body() body: unknown) {
     const b = parse(z.object({ days: z.array(z.object({ menuDate: zDate, meal: z.enum(['breakfast', 'lunch', 'dinner']), dishes: z.string().min(2), menuFactor: z.number().min(0.3).max(3) })).min(1).max(60) }), body);

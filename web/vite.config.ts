@@ -8,7 +8,7 @@ const root = fileURLToPath(new URL('.', import.meta.url));
 /** Every backend route prefix. In development Vite forwards these to the API on :3000. */
 const API_PREFIXES = [
   '/health', '/auth', '/campuses', '/runs', '/pickup-points', '/me', '/orders', '/share-links', '/collect',
-  '/last-bite', '/payments', '/kitchen', '/rider', '/desk', '/admin', '/reports', '/ops',
+  '/last-bite', '/payments', '/kitchen', '/rider', '/desk', '/admin', '/reports', '/ops', '/integration',
 ];
 const target = process.env.API_URL ?? 'http://localhost:3000';
 

@@ -1,6 +1,9 @@
 /**
- * Host integration: lets Bell run as a tab inside another app (a super-app's WebView or an
- * <iframe> on the web) as well as on its own.
+ * Host integration: Bell is a feature of the Swiggy app and runs as its Bell tab (a WebView in
+ * the Swiggy app, or an <iframe> on swiggy.com). Swiggy provides the session, the payment
+ * (Swiggy Pay), order history, push, and its own Food, Instamart and Dineout screens; Bell asks
+ * for them over this bridge. Outside a host, Bell runs only as a development preview and as
+ * the partner console for kitchens, riders, desks and college admins.
  *
  * The host tells Bell how it is embedded, either with URL parameters on the first load
  * (`?embed=1&platform=web&origin=https://host.example&theme=dark&accent=%23fc8019`) or by
@@ -48,7 +51,22 @@ export interface BellEvents {
   haptic: { style: 'light' | 'medium' | 'success' | 'error' };
   'back-result': { id?: string; handled: boolean };
   error: { message: string; fatal: boolean };
+  /**
+   * Pay with Swiggy Pay. The host opens Swiggy's own checkout for this checkout id; Swiggy's
+   * backend reads the amount from Bell, never from this message. Answered by `checkout-result`.
+   */
+  checkout: { checkoutId: string; amountPaise: number; label: string };
+  /** Open one of the host's own screens instead of Bell rebuilding it. */
+  'open-host': HostTarget;
 }
+
+/** Swiggy screens Bell hands over to. Ids are Swiggy's own (from Swiggy's MCP results). */
+export type HostTarget =
+  | { target: 'food-cart' }
+  | { target: 'restaurant'; restaurantId: string }
+  | { target: 'instamart'; query?: string }
+  | { target: 'dineout'; restaurantId?: string; query?: string }
+  | { target: 'orders' };
 
 /** Commands the host sends to Bell. */
 export interface HostCommands {
@@ -58,6 +76,8 @@ export interface HostCommands {
   back: Record<string, never>;
   visibility: { visible: boolean };
   insets: { top?: number; bottom?: number };
+  /** The result of a `checkout`. Only updates the screen: Bell marks orders paid on Swiggy's server call alone. */
+  'checkout-result': { checkoutId: string; status: 'success' | 'failed' | 'cancelled' };
 }
 
 const STORE = 'bell.host';
@@ -215,6 +235,41 @@ export async function shareText(o: { text: string; url?: string; title?: string 
   } catch { return 'cancelled'; }
 }
 export const canNativeShare = () => (host.embedded && host.platform !== 'web') || typeof navigator.share === 'function';
+
+/** Opens a Swiggy screen in the host. Returns false outside a host (the caller shows its own fallback). */
+export function openInHost(t: HostTarget): boolean {
+  if (!host.embedded) return false;
+  emit('open-host', t);
+  return true;
+}
+
+/** Asks the host for a fresh session (an expired Bell session, or an expired Swiggy token). */
+export const refreshHostSession = () => { if (host.embedded) emit('auth-required', { reason: 'expired' }); };
+
+// ---------- Swiggy Pay through the host ----------
+type CheckoutStatus = HostCommands['checkout-result']['status'] | 'timeout';
+const pendingCheckouts = new Map<string, (s: CheckoutStatus) => void>();
+if (host.embedded) {
+  onCommand('checkout-result', ({ checkoutId, status }) => {
+    const done = pendingCheckouts.get(checkoutId);
+    if (!done || !['success', 'failed', 'cancelled'].includes(status)) return;
+    pendingCheckouts.delete(checkoutId);
+    done(status);
+  });
+}
+/**
+ * Opens Swiggy's checkout in the host and waits for the person to finish (up to 15 minutes).
+ * 'success' means the host says it went through; the order still turns paid only when Swiggy's
+ * backend confirms it to Bell, so callers refresh the order rather than trusting this.
+ */
+export function requestCheckout(p: BellEvents['checkout']): Promise<CheckoutStatus> {
+  return new Promise((resolve) => {
+    pendingCheckouts.get(p.checkoutId)?.('cancelled');
+    pendingCheckouts.set(p.checkoutId, resolve);
+    emit('checkout', p);
+    setTimeout(() => { if (pendingCheckouts.get(p.checkoutId) === resolve) { pendingCheckouts.delete(p.checkoutId); resolve('timeout'); } }, 15 * 60_000);
+  });
+}
 
 export const haptic = (style: BellEvents['haptic']['style'] = 'light') => {
   if (host.embedded) emit('haptic', { style });

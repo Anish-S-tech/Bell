@@ -379,7 +379,16 @@ export class OrdersService {
       },
       leavingAt: order.leavingAt, expectedArrivalAt: order.expectedArrivalAt,
       collectedAt: order.collectedAt, collectedBySomeoneElse: !!order.collectedByUserId && order.collectedByUserId !== userId,
+      // An order placed elsewhere (e.g. through MCP) is paid here, in the app, while it holds its place.
+      pendingPayment: this.pendingPayment(order, pays),
     };
+  }
+
+  private pendingPayment(order: typeof orders.$inferSelect, pays: (typeof payments.$inferSelect)[]) {
+    if (order.status !== 'pending_payment') return null;
+    const p = pays.find((x) => x.status === 'created' && x.provider === this.gateway.name);
+    if (!p) return null;
+    return { ...this.gateway.resume(p.providerOrderId, p.amountPaise, order.bagCode), payBy: addMin(order.createdAt, PAYMENT_HOLD_MIN) };
   }
 
   /**

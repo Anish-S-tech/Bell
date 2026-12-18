@@ -1,6 +1,6 @@
 /** SEC-01 and SEC-02: development conveniences never switch on outside development. */
 import { afterEach, describe, expect, it } from 'vitest';
-import { gatewayFromEnv, MockGateway, RazorpayGateway } from '../../src/common/gateway';
+import { gatewayFromEnv, MockGateway, RazorpayGateway, SwiggyPayGateway } from '../../src/common/gateway';
 import { devOtp, isDevelopment } from '../../src/common/env';
 import { createHmac } from 'node:crypto';
 
@@ -8,10 +8,27 @@ const env = { ...process.env };
 afterEach(() => { process.env = { ...env }; });
 
 describe('SEC-01: payment webhook signatures', () => {
-  it('[SEC-01] production without PAYMENT_PROVIDER does not fall back to the mock gateway', () => {
+  it('[SEC-01] production without PAYMENT_PROVIDER does not fall back to a simulated gateway', () => {
     process.env.NODE_ENV = 'production';
     delete process.env.PAYMENT_PROVIDER;
-    expect(() => gatewayFromEnv()).toThrow(/NODE_ENV=development/);
+    delete process.env.SWIGGY_PLATFORM_URL;
+    expect(() => gatewayFromEnv()).toThrow(/SWIGGY_PLATFORM_URL/);
+  });
+
+  it('[SEC-01] production Swiggy Pay needs the platform URL and a 32+ character shared secret', () => {
+    process.env.NODE_ENV = 'production';
+    delete process.env.PAYMENT_PROVIDER;
+    process.env.SWIGGY_PLATFORM_URL = 'https://platform.swiggy.example';
+    delete process.env.SWIGGY_PLATFORM_SECRET;
+    expect(() => gatewayFromEnv()).toThrow(/SWIGGY_PLATFORM_SECRET/);
+    process.env.SWIGGY_PLATFORM_SECRET = 'too-short';
+    expect(() => gatewayFromEnv()).toThrow(/SWIGGY_PLATFORM_SECRET/);
+    process.env.SWIGGY_PLATFORM_SECRET = 'x'.repeat(32);
+    expect(gatewayFromEnv()).toBeInstanceOf(SwiggyPayGateway);
+  });
+
+  it('[SEC-01] Swiggy Pay never confirms a payment through the generic webhook', () => {
+    expect(new SwiggyPayGateway().verifyWebhook()).toBe(false);
   });
 
   it('[SEC-01] neither does a server with NODE_ENV unset, misspelt or "staging"', () => {
@@ -22,10 +39,11 @@ describe('SEC-01: payment webhook signatures', () => {
     }
   });
 
-  it('mock payments work on a development server', () => {
+  it('Swiggy Pay is the default, simulated on a development server; mock is still available', () => {
     process.env.NODE_ENV = 'development';
     delete process.env.PAYMENT_PROVIDER;
-    expect(gatewayFromEnv()).toBeInstanceOf(MockGateway);
+    delete process.env.SWIGGY_PLATFORM_URL;
+    expect(gatewayFromEnv()).toBeInstanceOf(SwiggyPayGateway);
     process.env.PAYMENT_PROVIDER = 'mock';
     expect(gatewayFromEnv()).toBeInstanceOf(MockGateway);
   });

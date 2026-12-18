@@ -4,6 +4,7 @@ import { useQueries, useQuery } from '@tanstack/react-query';
 import { Search, ChevronRight, Wallet, Users, Clock4, BellRing, MapPin, Timer, CalendarClock, PackageCheck } from 'lucide-react';
 import { CardSkeletons, Empty, ErrorState, Img, useNow } from '../components/ui';
 import { RunCard } from '../components/food';
+import { AskBell } from '../components/ask';
 import { api } from '../lib/api';
 import { CATEGORIES, img, kitchenImage, runCover } from '../lib/images';
 import { countdown, dayLabel, LANE_SHORT, minutesUntil, rupees, time } from '../lib/format';
@@ -63,6 +64,8 @@ export default function Home() {
         <h1 className="greet">{first ? `Hungry, ${first}?` : 'What are you craving?'}</h1>
         <Link to="/search" className="searchbar"><Search size={20} /><span>Search for dishes or kitchens</span></Link>
       </section>
+
+      <section className="container"><AskBell /></section>
 
       {openNow[0] && (
         <section className="container">

@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChefHat, Bike, Building2, Landmark, Cpu, Thermometer, Plus, Trash2, ArrowRight, Search, Power, RefreshCw, TriangleAlert, KeyRound, ShieldCheck, Ban } from 'lucide-react';
+import { ChefHat, Bike, Building2, Landmark, Cpu, Thermometer, Plus, Trash2, ArrowRight, Search, Power, RefreshCw, TriangleAlert, KeyRound, ShieldCheck, Ban, Camera, UtensilsCrossed } from 'lucide-react';
 import { CardSkeletons, Empty, ErrorState, Img, PageHeader, Sheet, Spinner, StatusPill, TempTag, useNow } from '../components/ui';
 import { api } from '../lib/api';
 import { dishImage, img, kitchenImage } from '../lib/images';
 import { countdown, dateTime, istDate, LANE_SHORT, rupees, time, titleCase } from '../lib/format';
 import { useAuth } from '../state/auth';
+import { SwiggyOpsCards } from '../components/swiggy-ops';
 import { useToast } from '../state/toast';
-import type { DeskBatch, Lane, RunSheet } from '../lib/types';
+import type { DeskBatch, Lane, MenuPhotoResult, MessMenuDay, RunSheet } from '../lib/types';
 
 type Tab = 'kitchen' | 'rider' | 'desk' | 'college' | 'ops';
 const TABS: { id: Tab; label: string; icon: typeof ChefHat; roles: string[] }[] = [
@@ -42,7 +43,7 @@ export default function Partner() {
         {tab === 'rider' && <RiderTab date={date} />}
         {tab === 'desk' && <DeskTab date={date} />}
         {tab === 'college' && <CollegeTab />}
-        {tab === 'ops' && <><CollegesOverview open={(id) => setParams({ tab: 'college', college: id })} /><OpsTab /></>}
+        {tab === 'ops' && <><CollegesOverview open={(id) => setParams({ tab: 'college', college: id })} /><OpsTab /><SwiggyOpsCards /></>}
       </div>
     </div>
   );
@@ -267,7 +268,7 @@ function DeskBatchDetail({ b, date }: { b: DeskBatch; date: string }) {
 
 // ---------------- College ----------------
 function CollegeTab() {
-  const { me } = useAuth();
+  const { me, roles } = useAuth();
   const campuses = useQuery({ queryKey: ['campuses'], queryFn: api.campuses });
   // Ops open a college from the Colleges table (?college=<id>).
   const [params] = useSearchParams();
@@ -319,6 +320,7 @@ function CollegeTab() {
 
     <div className="grid-partner">
       {campusId && <AccessCard campusId={campusId} />}
+      {campusId && (roles.includes('campus_admin') || roles.includes('ops_admin')) && <MessMenuCard campusId={campusId} />}
       <section className="card">
         <h3><Power size={18} /> Services</h3>
         <p className="muted small">Pausing takes effect from the next run.</p>
@@ -392,6 +394,120 @@ function CollegeTab() {
       <input id="reason" className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Heavy rain on campus" maxLength={200} />
     </Sheet>
   </>);
+}
+
+// ---------------- Mess menu ----------------
+const MEAL_ORDER = { breakfast: 0, lunch: 1, dinner: 2 } as const;
+const sortDays = (d: MessMenuDay[]) => [...d].sort((a, b) => a.menuDate.localeCompare(b.menuDate) || MEAL_ORDER[a.meal] - MEAL_ORDER[b.meal]);
+
+/** Shrinks a photo in the browser (longest side 1600 px, JPEG) so it uploads fast and fits the API limit. */
+async function shrinkPhoto(file: File): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const im = await new Promise<HTMLImageElement>((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error('That file is not a photo we can open.')); i.src = url; });
+    const k = Math.min(1, 1600 / Math.max(im.width, im.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+    c.getContext('2d')!.drawImage(im, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.85).split(',')[1];
+  } finally { URL.revokeObjectURL(url); }
+}
+
+/**
+ * The next two weeks of mess menus, which tune how much each run expects.
+ * "Read a photo" asks a free AI model (OpenRouter) to fill the table from a photo of the notice board; it works
+ * through Bell's MCP server (preview_mess_menu, menu_factor_hint) as this admin, and only
+ * fills this form. Nothing is saved until the admin checks it and taps Save.
+ */
+function MessMenuCard({ campusId }: { campusId: string }) {
+  const toast = useToast();
+  const qc = useQueryClient();
+  const menu = useQuery({ queryKey: ['messMenu', campusId], queryFn: () => api.messMenu(campusId) });
+  const [draft, setDraft] = useState<(MessMenuDay & { note?: string; source?: string })[] | null>(null);
+  const [read, setRead] = useState<MenuPhotoResult | null>(null);
+  const [busy, setBusy] = useState<'photo' | 'save' | null>(null);
+  useEffect(() => { setDraft(null); setRead(null); }, [campusId]);
+
+  const rows: (MessMenuDay & { note?: string; source?: string })[] = draft ?? sortDays(menu.data?.days ?? []);
+  const edit = (i: number, patch: Partial<MessMenuDay>) => setDraft(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const addRow = () => {
+    const last = rows.at(-1);
+    setDraft([...rows, { menuDate: last?.menuDate ?? istDate(), meal: 'dinner', dishes: '', menuFactor: 1 }]);
+  };
+  const readPhoto = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy('photo');
+    try {
+      const r = await api.readMenuPhoto(campusId, await shrinkPhoto(file), 'image/jpeg');
+      setRead(r);
+      // Read rows replace the same date and meal; other rows stay.
+      const key = (d: MessMenuDay) => `${d.menuDate}|${d.meal}`;
+      const fromPhoto = new Map(r.days.map((d) => [key(d), d]));
+      const kept = rows.filter((d) => !fromPhoto.has(key(d)));
+      setDraft(sortDays([...kept, ...r.days.map((d) => ({ menuDate: d.menuDate, meal: d.meal, dishes: d.dishes, menuFactor: d.menuFactor, source: d.factorSource, note: d.warnings.join(' ') || undefined }))]));
+      toast.ok(`Read ${r.days.length} meals. Check them, then save.`);
+    } catch (e) { toast.error(e); } finally { setBusy(null); }
+  };
+  const save = async () => {
+    const days = (draft ?? []).filter((d) => d.dishes.trim()).map(({ menuDate, meal, dishes, menuFactor }) => ({ menuDate, meal, dishes: dishes.trim(), menuFactor: Number(menuFactor) }));
+    if (!days.length) return;
+    setBusy('save');
+    try {
+      const r = await api.saveMessMenu(campusId, days);
+      toast.ok(`Saved ${r.saved} meals. Runs from tomorrow use them.`);
+      setDraft(null); setRead(null);
+      qc.invalidateQueries({ queryKey: ['messMenu', campusId] });
+    } catch (e) { toast.error(e); } finally { setBusy(null); }
+  };
+
+  return (
+    <section className="card span-2 mess-menu">
+      <div className="row-between">
+        <h3><UtensilsCrossed size={18} /> Mess menu · next 2 weeks</h3>
+        {menu.data?.canReadPhoto && (
+          <label className={`btn btn-sm btn-ghost ${busy ? 'disabled' : ''}`}>
+            {busy === 'photo' ? <Spinner /> : <Camera size={16} />} Read a photo
+            <input type="file" accept="image/*" capture="environment" hidden disabled={!!busy} onChange={(e) => { readPhoto(e.target.files?.[0]); e.target.value = ''; }} />
+          </label>
+        )}
+      </div>
+      <p className="muted small">A heavy or disliked mess meal sends more students to Bell. The factor tells each run how much more (1.0 = a normal day); blank factors are learnt from past weeks.</p>
+      {read && (
+        <div className="notice small">
+          {read.notes && <p>{read.notes}</p>}
+          {read.problems.length > 0 && <p className="bad">{read.problems.join(' ')}</p>}
+          <p className="muted">Filled by {read.models.map((m) => m.replace(/:free$/, '')).join(' → ')} through Bell MCP: {read.mcp.calls.map((c) => `${c.tool}${c.ok ? '' : ' (refused)'}`).join(', ')}. Nothing is saved until you tap Save.</p>
+        </div>
+      )}
+      {menu.isLoading ? <CardSkeletons n={1} /> : (
+        <div className="table-scroll">
+          <table className="mess-table">
+            <thead><tr><th>Date</th><th>Meal</th><th>Dishes</th><th>Factor</th></tr></thead>
+            <tbody>
+              {rows.map((d, i) => (
+                <tr key={`${d.menuDate}-${d.meal}-${i}`}>
+                  <td><input type="date" className="input input-sm" value={d.menuDate} onChange={(e) => edit(i, { menuDate: e.target.value })} aria-label="Date" /></td>
+                  <td><select className="input input-sm" value={d.meal} onChange={(e) => edit(i, { meal: e.target.value as MessMenuDay['meal'] })} aria-label="Meal">
+                    <option value="breakfast">Breakfast</option><option value="lunch">Lunch</option><option value="dinner">Dinner</option></select></td>
+                  <td><input className="input input-sm" value={d.dishes} onChange={(e) => edit(i, { dishes: e.target.value })} placeholder="e.g. Chapati, kurma" aria-label="Dishes" maxLength={300} />
+                    {d.note ? <small className="block warn">{d.note}</small> : null}</td>
+                  <td><input type="number" className="input input-sm" min={0.5} max={2} step={0.05} value={d.menuFactor} onChange={(e) => edit(i, { menuFactor: Number(e.target.value) })} aria-label="Factor" />
+                    {d.source === 'history' ? <small className="block muted">from history</small> : null}</td>
+                </tr>
+              ))}
+              {!rows.length && <tr><td colSpan={4} className="muted small">No menu for the next two weeks yet.{menu.data?.canReadPhoto ? ' Read a photo of the notice board, or add rows.' : ' Add rows.'}</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="row-gap" style={{ marginTop: 12 }}>
+        <button className="btn btn-sm btn-ghost" onClick={addRow} disabled={!!busy}><Plus size={16} /> Add a meal</button>
+        <span className="grow" />
+        {draft && <button className="btn btn-sm btn-ghost" onClick={() => { setDraft(null); setRead(null); }} disabled={!!busy}>Discard</button>}
+        <button className="btn btn-sm" onClick={save} disabled={!draft || !!busy}>{busy === 'save' ? <Spinner /> : 'Save menu'}</button>
+      </div>
+    </section>
+  );
 }
 
 // ---------------- Ops ----------------

@@ -59,6 +59,9 @@ const q = (o: Record<string, string | undefined>) => {
 };
 const enc = encodeURIComponent;
 
+/** Bell's MCP server, to add as a connector in Claude or another AI assistant (sign-in is by phone OTP). */
+export const mcpUrl = () => `${BASE || window.location.origin}/mcp`;
+
 export const api = {
   health: () => get<{ ok: boolean }>('/health'),
   requestOtp: (phone: string) => post<T.OtpRequest>('/auth/otp/request', { phone }),
@@ -93,6 +96,9 @@ export const api = {
   collect: (bagCode: string, delegateCode?: string) => post<T.CollectResult>('/collect', { bagCode, ...(delegateCode ? { delegateCode } : {}) }),
   buyLastBite: (id: string) => post<{ payment: T.GatewayPayment; pricePaise: number }>(`/last-bite/${id}/buy`),
 
+  platformConfig: () => get<T.PlatformConfig>('/integration/v1/config'),
+  /** Development only: what Swiggy's backend does for a signed-in Swiggy user (host preview, demos). */
+  devSwiggySession: (phone: string) => post<T.LoginResult>('/integration/v1/dev/session', { phone }),
   mockPay: (providerOrderId: string, payerVpa?: string) => post<{ status: string }>(`/payments/mock/${enc(providerOrderId)}/succeed`, payerVpa ? { payerVpa } : {}),
   mockFail: (providerOrderId: string) => post<{ status: string }>(`/payments/mock/${enc(providerOrderId)}/fail`),
 
@@ -122,6 +128,46 @@ export const api = {
   traceBag: (code: string) => get<T.BagTrace>(`/reports/bags/${enc(code)}`),
   tick: () => post<T.TickResult>('/ops/tick'),
   opsColleges: () => get<T.OpsOverview>('/ops/colleges'),
+  // The student's own Swiggy account (Bell is an MCP client of Swiggy; nothing is stored)
+  swiggy: () => get<T.SwiggyStatus>('/me/swiggy'),
+  swiggyLink: (returnTo: string) => post<{ authorizeUrl: string }>('/me/swiggy/link', { returnTo }),
+  swiggyUnlink: () => request<{ linked: false }>('DELETE', '/me/swiggy'),
+  swiggyAddresses: () => get<T.SwiggyAddresses>('/me/swiggy/addresses'),
+  swiggyNearby: (addressId: string, query: string) => get<{ restaurants: T.SwiggyRestaurant[]; query: string }>(`/me/swiggy/restaurants${q({ addressId, q: query })}`),
+  swiggyMenu: (restaurantId: string, addressId: string) => get<T.SwiggyMenu>(`/me/swiggy/restaurants/${enc(restaurantId)}/menu${q({ addressId })}`),
+  swiggyFillCart: (b: { addressId: string; restaurantId: string; restaurantName?: string; items: { menuItemId: string; quantity: number }[]; replace?: boolean }) => post<T.SwiggyCart>('/me/swiggy/cart', b),
+  swiggySaveDesk: (handoverPointId?: string) => post<{ address: { id: string; label: string; line: string }; created: boolean }>('/me/swiggy/addresses/desk', handoverPointId ? { handoverPointId } : {}),
+  swiggyDishes: (addressId: string, query: string) => get<{ dishes: T.SwiggyDish[] }>(`/me/swiggy/dishes${q({ addressId, q: query })}`),
+  swiggyCoupons: (restaurantId: string, addressId: string) => get<{ coupons: T.SwiggyCoupon[] }>(`/me/swiggy/restaurants/${enc(restaurantId)}/coupons${q({ addressId })}`),
+  swiggyApplyCoupon: (addressId: string, code: string) => post<T.SwiggyCart>('/me/swiggy/cart/coupon', { addressId, code }),
+  swiggyCompare: (runId: string, addressId: string) => get<T.SwiggyCompare>(`/me/swiggy/compare/${enc(runId)}${q({ addressId })}`),
+  swiggySavings: (b: { runId: string; addressId: string; handoverPointId?: string; items: { menuItemId: string; quantity: number }[] }) => post<T.SwiggySavings>('/me/swiggy/savings', b),
+  swiggyUsual: (runId: string) => get<T.SwiggyUsual>(`/me/swiggy/usual/${enc(runId)}`),
+  swiggyPaymentOptions: (addressId: string, store: 'food' | 'im' = 'food') => get<{ methods: { id: string; name: string }[] }>(`/me/swiggy/payment-options${q({ addressId, store })}`),
+  swiggyPlaceOrder: (b: { addressId: string; paymentMethod: string; expectedToPayPaise: number }) => post<T.SwiggyPlaced>('/me/swiggy/orders', { ...b, confirm: true }),
+  swiggyPayment: (orderId: string, store: 'food' | 'im' = 'food') => post<T.SwiggyPaymentState>(`/me/swiggy/orders/${enc(orderId)}/payment${q({ store })}`),
+  swiggyOrders: () => get<{ orders: T.SwiggyOrderCard[] }>('/me/swiggy/orders'),
+  swiggyTrack: (orderId: string) => get<T.SwiggyTrack>(`/me/swiggy/orders/${enc(orderId)}`),
+  instamartProducts: (addressId: string, query?: string) => get<{ products: T.InstamartProduct[] }>(`/me/swiggy/instamart/products${q({ addressId, ...(query ? { q: query } : {}) })}`),
+  instamartCart: (addressId: string) => get<T.InstamartCart>(`/me/swiggy/instamart/cart${q({ addressId })}`),
+  instamartUpdate: (addressId: string, items: { spinId: string; quantity: number }[]) => request<T.InstamartCart>('PUT', '/me/swiggy/instamart/cart', { addressId, items }),
+  instamartCheckout: (b: { addressId: string; paymentMethod: string; expectedToPayPaise: number }) => post<T.SwiggyPlaced>('/me/swiggy/instamart/checkout', { ...b, confirm: true }),
+  instamartOrders: () => get<{ orders: T.SwiggyOrderCard[] }>('/me/swiggy/instamart/orders'),
+  dineoutSearch: (query: string) => get<{ restaurants: T.DineoutRestaurant[] }>(`/me/swiggy/dineout/restaurants${q({ q: query })}`),
+  dineoutSlots: (restaurantId: string, date: string) => get<{ slots: T.DineoutSlot[] }>(`/me/swiggy/dineout/restaurants/${enc(restaurantId)}/slots${q({ date })}`),
+  dineoutBook: (b: { restaurantId: string; date: string; slotId: string; guests: number }) => post<T.DineoutBooking>('/me/swiggy/dineout/bookings', { ...b, confirm: true }),
+  suggest: (text: string) => get<T.SuggestResult>(`/me/suggest${q({ q: text })}`),
+  opsScout: (b: { campusId: string; q: string }) => get<T.ScoutResult>(`/ops/swiggy/scout${q(b)}`),
+  opsLinkKitchen: (kitchenId: string, swiggyRestaurantId: string | null) => request<{ kitchenId: string; swiggyRestaurantId: string | null }>('PUT', `/ops/swiggy/kitchens/${kitchenId}`, { swiggyRestaurantId }),
+  opsRunDesks: (runId: string) => get<{ campus: string | null; points: { id: string; name: string }[] }>(`/ops/swiggy/runs/${runId}/desks`),
+  opsBatchPreview: (runId: string, addressId: string) => get<T.BatchPreview>(`/ops/swiggy/runs/${runId}/batch${q({ addressId })}`),
+  opsBatchCart: (runId: string, b: { kitchenId: string; addressId: string; replace?: boolean }) => post<T.SwiggyCart>(`/ops/swiggy/runs/${runId}/batch/cart`, b),
+  opsBatchOrder: (runId: string, b: { kitchenId: string; addressId: string; paymentMethod: string; expectedToPayPaise: number }) => post<T.SwiggyPlaced>(`/ops/swiggy/runs/${runId}/batch/order`, { ...b, confirm: true }),
+
+  messMenu: (campusId: string) => get<T.MessMenu>(`/admin/campuses/${campusId}/mess-menu`),
+  saveMessMenu: (campusId: string, days: T.MessMenuDay[]) => request<{ saved: number }>('PUT', `/admin/campuses/${campusId}/mess-menu`, { days }),
+  readMenuPhoto: (campusId: string, imageBase64: string, mediaType: string) =>
+    post<T.MenuPhotoResult>(`/admin/campuses/${campusId}/mess-menu/read-photo`, { imageBase64, mediaType }),
   joinCode: (campusId: string) => get<{ campusId: string; joinCode: string | null; emailDomains: string[] }>(`/admin/campuses/${campusId}/join-code`),
   rotateJoinCode: (campusId: string) => post<{ campusId: string; joinCode: string }>(`/admin/campuses/${campusId}/join-code/rotate`),
 };
@@ -151,6 +197,19 @@ const FRIENDLY: Record<string, string> = {
   past_cutoff: 'The kitchen has started cooking, so this order can no longer be cancelled.',
   not_cancellable: 'This order can no longer be cancelled.',
   not_your_bag: "This is someone else's bag. Ask its owner for their delegate code.",
+  ai_unavailable: 'Reading photos is not switched on for this Bell server. Type the menu in instead.',
+  ai_declined: 'That photo could not be read. Type the menu in instead.',
+  unreadable: 'No menu could be read from that photo. Try a sharper photo, or type it in.',
+  image_too_large: 'That photo is too large. Try a smaller one.',
+  swiggy_not_linked: 'Your Swiggy session needs refreshing.',
+  swiggy_managed: 'Bell uses the Swiggy account you are signed in with.',
+  use_swiggy_app: 'Open Swiggy Bell from the Swiggy app.',
+  swiggy_busy: 'Swiggy did not answer. Try again in a minute.',
+  swiggy_off: 'Swiggy is not connected to this Bell server.',
+  swiggy_slow_down: 'Too many Swiggy look-ups. Wait a minute.',
+  swiggy_ordering_off: 'Ordering through Swiggy from Bell is switched off. Pay in the Swiggy app instead.',
+  swiggy_price_changed: "Swiggy's total changed. Check the new amount.",
+  ai_busy: 'The free AI models are busy right now. Try again in a minute, or type the menu in.',
 };
 export function errorMessage(e: unknown): string {
   if (e instanceof ApiError) return FRIENDLY[e.code] ?? e.message;

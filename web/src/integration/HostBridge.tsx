@@ -7,7 +7,8 @@ import { useCart } from '../state/cart';
 
 /** Paths a host may open with `navigate`. Anything else is ignored. */
 const NAVIGABLE = /^\/(?:$|search|run\/|cart|orders|g\/|last-bite|location|account|about)/;
-const CAPABILITIES = ['auth', 'navigate', 'theme', 'back', 'visibility', 'insets'];
+/** Commands Bell understands, and what it asks of the host (checkout, open-host). */
+const CAPABILITIES = ['auth', 'navigate', 'theme', 'back', 'visibility', 'insets', 'checkout-result', 'emits:checkout', 'emits:open-host'];
 
 /** History depth inside Bell (React Router stores it in history.state.idx). */
 const canGoBack = () => ((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0;
@@ -66,11 +67,12 @@ export function HostBridge() {
     emit('ready', { version: PROTOCOL_VERSION, path: loc.pathname, authenticated: !!token, capabilities: CAPABILITIES });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Session: ask the host to sign the user in when there is no Bell session.
+  // Session: the person is signed in to Swiggy, so Bell never shows a login of its own. With no
+  // session, or one that ran out, Bell asks the host for one (the SDK calls the host's getToken).
   const hadToken = useRef(!!token);
   useEffect(() => {
     if (!host.embedded) return;
-    if (!token) emit(hadToken.current ? 'signed-out' : 'auth-required', hadToken.current ? {} : { reason: 'no-session' });
+    if (!token) emit('auth-required', { reason: hadToken.current ? 'expired' : 'no-session' });
     hadToken.current = !!token;
   }, [token]);
 
