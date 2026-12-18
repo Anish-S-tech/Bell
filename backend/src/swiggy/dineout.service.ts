@@ -1,5 +1,5 @@
 /**
- * Weekend outings (doc.txt 9): friends find a restaurant near the college on Swiggy Dineout,
+ * Weekend outings (Swiggy use 9, backend/README.md): friends find a restaurant near the college on Swiggy Dineout,
  * see free table slots, and book in the student's own Swiggy account. Bell books free slots
  * only: a slot with a prepaid deal is shown, but the booking happens in Swiggy.
  */

@@ -177,7 +177,7 @@ Run these in **`backend/`**:
 | `npm run smoke` | 41 end-to-end checks against a running API (see the note below) |
 | `npm run test:unit` | Unit tests (no database needed) |
 | `npm run test:api` | API and security tests against a running, seeded API (`API_URL`, default `http://localhost:3100`). Order tests need a hostel run taking orders (Night run 7–9 PM IST, or the exam late run in exam week). Outside that window, seed and start the API with the same `BELL_CLOCK_SHIFT_MIN` (development only), for example `-150` at 10 PM |
-| `npm run test:flow` | End-to-end order → cook → ride → desk → collect on a simulated clock, straight against a seeded database with no API connected. Moves that database's runs forward a day: run it last, then reseed |
+| `npm run test:flow` | End-to-end order → cook → ride → desk → collect on a simulated clock, straight against a seeded test database (`TEST_DATABASE_URL`, never `.env`'s `DATABASE_URL`) with no API connected. Moves that database's runs forward a day: run it last, then reseed |
 | `npm run typecheck` | TypeScript check |
 | `npm run mcp:check` | Start the Ledger MCP server and call two tools |
 

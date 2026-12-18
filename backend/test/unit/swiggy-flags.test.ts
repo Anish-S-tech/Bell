@@ -19,6 +19,15 @@ describe('Swiggy ordering switches', () => {
     set({ SWIGGY_MCP_URL: 'https://mcp.swiggy.com' });
     expect([swiggyEnvironment(), swiggyOrdering(), swiggyBatchOrders()]).toEqual(['production', false, false]);
   });
+  it('never treats the live Swiggy host as staging, even with SWIGGY_ENV=staging', () => {
+    set({ SWIGGY_MCP_URL: 'https://mcp.swiggy.com', SWIGGY_ENV: 'staging', SWIGGY_ORDERING: undefined, SWIGGY_BATCH_ORDERS: undefined });
+    expect([swiggyEnvironment(), swiggyOrdering(), swiggyBatchOrders()]).toEqual(['production', false, false]);
+    set({ SWIGGY_MCP_URL: 'https://MCP.Swiggy.com/' });
+    expect(swiggyEnvironment()).toBe('production');
+    // The override still works for a staging host whose name does not say so.
+    set({ SWIGGY_MCP_URL: 'https://mcp-stg.swiggy.com' });
+    expect([swiggyEnvironment(), swiggyOrdering()]).toEqual(['staging', true]);
+  });
   it('turns on production ordering only when asked', () => {
     set({ SWIGGY_MCP_URL: 'https://mcp.swiggy.com', SWIGGY_ORDERING: 'on', SWIGGY_BATCH_ORDERS: undefined });
     expect([swiggyOrdering(), swiggyBatchOrders()]).toEqual([true, false]);

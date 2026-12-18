@@ -1,5 +1,5 @@
 /**
- * Bell next to Swiggy, dish by dish (doc.txt 1 and 2):
+ * Bell next to Swiggy, dish by dish (Swiggy uses 1 and 2, backend/README.md):
  *
  *  - compareRun: each dish on a run with the same dish's live Swiggy price. Kitchens that ops
  *    linked to their Swiggy restaurant are read from that restaurant's menu (get_restaurant_menu);

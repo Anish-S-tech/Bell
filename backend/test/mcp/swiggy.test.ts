@@ -1,22 +1,24 @@
 /**
  * Bell as an MCP client of Swiggy, end to end: linking a student's own Swiggy account (OAuth +
  * PKCE), live restaurants and menus, filling their Swiggy cart without clobbering it, token
- * refresh, and every use in doc.txt: price comparison and savings (cart emptied again), coupons,
+ * refresh, and every use in backend/README.md's table: price comparison and savings (cart emptied again), coupons,
  * confirmed backup orders (cash and UPI), tracking, the desk address, "my usual", Instamart,
  * Dineout, ops scouting and batch orders, and "Ask Bell" without AI.
  *
  * Needs the Swiggy MCP stand-in (npm run swiggy:stand-in) and an API started with
- * SWIGGY_MCP_URL pointing at it. Skipped when the API has Swiggy switched off.
+ * SWIGGY_MCP_URL pointing at it, and TEST_DATABASE_URL set to that API's database.
+ * Skipped when the API has Swiggy switched off.
  */
 import 'dotenv/config';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
-import { createDb, createPool } from '../../src/db/client';
+import { createDb } from '../../src/db/client';
+import { createTestPool } from '../support/test-db';
 import { auditLogs, kitchens, swiggyLinks } from '../../src/db/schema';
 import { API, call, freshPhone, login, today, world } from '../api/support';
 
 const STAND_IN = process.env.SWIGGY_STANDIN_URL ?? 'http://localhost:3901';
-const pool = createPool();
+const pool = createTestPool();
 const db = createDb(pool);
 let enabled = false;
 let student: { token: string; user: { id: string } };
@@ -166,7 +168,7 @@ describe('Swiggy (Bell as an MCP client)', () => {
   });
 });
 
-describe('Swiggy uses from doc.txt', () => {
+describe('Swiggy uses (backend/README.md table)', () => {
   let w: Awaited<ReturnType<typeof world>>;
   let st: { token: string; user: { id: string } };
   const T = () => ({ token: st.token });

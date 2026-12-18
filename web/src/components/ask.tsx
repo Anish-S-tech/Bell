@@ -1,5 +1,5 @@
 /**
- * "Ask Bell" (doc.txt 10), without an AI model: a student types, or says, "something spicy under
+ * "Ask Bell" (Swiggy use 10, backend/README.md), without an AI model: a student types, or says, "something spicy under
  * ₹150 for tonight". Bell reads it with plain rules on the server and lists dishes on runs they
  * can still order, with the reasons, and shows how it read the request so nothing is hidden.
  * Speaking uses the browser's own speech recognition, where the browser has it.

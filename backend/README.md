@@ -116,7 +116,9 @@ Free-model limits: 20 requests a minute and 50 a day per OpenRouter account (1,0
 ```bash
 npm run test:mcp      # OAuth, roles, scoping, elicitation, payment, subscriptions, mess menu, AI via MCP
                       # (the OpenRouter adapter itself is in test:unit, against a local fake)
-                      # (needs a running seeded API; API_URL=http://localhost:3000 by default)
+                      # (needs a running seeded API, API_URL=http://localhost:3100 by default, and
+                      #  TEST_DATABASE_URL set to that API's database: these tests write rows, so they
+                      #  never use DATABASE_URL from .env. On PGlite, start it with several connections.)
 ```
 
 | Variable | Default | Meaning |
@@ -148,7 +150,7 @@ Tests: `test/unit/swiggy-platform.test.ts` (signing, replay, status mapping), `t
 
 ## Swiggy's MCP inside Bell (Bell as an MCP client)
 
-Bell uses [Swiggy's official MCP servers](https://mcp.swiggy.com/builders/docs/) (Food, Instamart, Dineout) inside Bell's own screens. Students use their **own** Swiggy account. Ops use the Swiggy account they link, which acts as Bell's own (for scouting and batch orders). Every use listed in `doc.txt` is built:
+Bell uses [Swiggy's official MCP servers](https://mcp.swiggy.com/builders/docs/) (Food, Instamart, Dineout) inside Bell's own screens. Students use their **own** Swiggy account. Ops use the Swiggy account they link, which acts as Bell's own (for scouting and batch orders). All 15 uses are built (numbered as in the table; code comments refer to them as "Swiggy use N"):
 
 | # | Where | What people see | Swiggy tools |
 |---|---|---|---|
@@ -197,7 +199,7 @@ Turning one off hides its button in the app and makes its API answer `403 swiggy
 ```bash
 npm run swiggy:stand-in                                  # http://localhost:3901
 SWIGGY_MCP_URL=http://localhost:3901 npm run dev         # in another terminal (or put it in .env)
-npm run test:mcp                                         # includes test/mcp/swiggy.test.ts (needs both running; set SWIGGY_CALLS_PER_MINUTE=1000 on the API)
+npm run test:mcp                                         # includes test/mcp/swiggy.test.ts (needs both running and TEST_DATABASE_URL; set SWIGGY_CALLS_PER_MINUTE=1000 on the API)
 ```
 
 | Variable | Default | Meaning |
@@ -205,7 +207,7 @@ npm run test:mcp                                         # includes test/mcp/swi
 | `SWIGGY_MCP_URL` | (off) | `https://mcp.swiggy.com` once approved, Swiggy staging, or the stand-in. Unset: every Swiggy card is hidden |
 | `SWIGGY_ORDERING` | on off production | Students may place orders, check out Instamart and book tables from Bell |
 | `SWIGGY_BATCH_ORDERS` | on off production | Ops may order run batches through Bell's Swiggy account |
-| `SWIGGY_ENV` | from the host | Set `staging` if the staging host name doesn't say so |
+| `SWIGGY_ENV` | from the host | Set `staging` if the staging host name doesn't say so. Ignored for `mcp.swiggy.com`, which always counts as production |
 | `SWIGGY_CALLS_PER_MINUTE` | 40 | Swiggy look-ups per person per minute |
 | `SWIGGY_REDIRECT_URI` | `$PUBLIC_URL/swiggy/callback` | Must be registered with Swiggy, exact match |
 | `SWIGGY_TOKEN_KEY` | derived from `JWT_SECRET` | Key for encrypting Swiggy tokens at rest. Set it in production; changing it means everyone reconnects |
@@ -266,7 +268,7 @@ Kept from v4: Run → DeliveryBatch (one handover point) → Slot (`orders`) →
 - **Weather** in the forecast is fixed at 1.0. Machine learning comes after 8 weeks of data, as planned.
 - **Riders** are assigned at lock time (round robin). The architecture books them the day before.
 - **MCP Apps UI widgets and sampling** are not used yet; Dineout and Instamart through Swiggy's MCP are not used yet, and the Swiggy client has been tested only against the stand-in (see *Swiggy's MCP inside Bell*).
-- **Automated tests**: `npm run test:mcp` (hosted MCP server, see above), `npm run test:unit` (domain rules, security config), `npm run test:api` (API, access matrix, campus isolation; needs a running seeded API), `npm run test:flow` (one full order-to-collection flow on a simulated clock) plus the smoke script. Checkout now locks the run and user rows, but race-condition tests need a real Postgres, not PGlite.
+- **Automated tests**: `npm run test:mcp` (hosted MCP server, see above), `npm run test:unit` (domain rules, security config), `npm run test:api` (API, access matrix, campus isolation; needs a running seeded API), `npm run test:flow` (one full order-to-collection flow on a simulated clock; needs `TEST_DATABASE_URL`) plus the smoke script. Checkout now locks the run and user rows, but race-condition tests need a real Postgres, not PGlite.
 - **Student verification**: joining a college means verifying an address at its email domain with a 6-digit code (codes expire in 10 minutes, 5 tries; 3 sends per user per 10 minutes and 5 per address per hour). One verified email belongs to one account; verifying it elsewhere moves it and tells the old account. The college code is a backup for colleges without email, with 5 wrong tries an hour. Before a pilot: connect an email provider in `src/common/email.ts`, set up SPF, DKIM and DMARC, test delivery to the pilot college's inboxes, and get legal advice on students under 18 (DPDP Act).
 
 ## Layout

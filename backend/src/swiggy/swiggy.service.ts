@@ -1,6 +1,6 @@
 /**
  * What Bell does with Swiggy's Food MCP, inside Bell's own screens, always on the signed-in
- * person's own Swiggy account (see doc.txt for the list and the limits):
+ * person's own Swiggy account (see the table in backend/README.md for the list and the limits):
  *
  *  - Restaurants near the student (search_restaurants) and their menus (get_restaurant_menu),
  *    dish search across Swiggy (search_menu), and coupons (fetch_food_coupons, apply_food_coupon).

@@ -1,5 +1,5 @@
 /**
- * Weekend outings (doc.txt 9): find a restaurant near college on Swiggy Dineout, see free table
+ * Weekend outings (Swiggy use 9, backend/README.md): find a restaurant near college on Swiggy Dineout, see free table
  * slots, and book in the student's own Swiggy account. Free slots only from Bell.
  */
 import { useState } from 'react';

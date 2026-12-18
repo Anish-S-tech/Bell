@@ -1,5 +1,5 @@
 /**
- * Instamart top-ups (doc.txt 8): after the night's last run, noodles, milk or snacks from
+ * Instamart top-ups (Swiggy use 8, backend/README.md): after the night's last run, noodles, milk or snacks from
  * Instamart in the student's own Swiggy account, delivered separately by Swiggy.
  */
 import { useState } from 'react';

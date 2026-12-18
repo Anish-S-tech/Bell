@@ -3,21 +3,23 @@
  * resources and completions, prompts, ordering with elicitation, live subscriptions, the mess
  * menu tools, and the in-app "read a menu photo" feature calling /mcp.
  *
- * Needs a live, seeded API (API_URL, default http://localhost:3100) in development mode.
+ * Needs a live, seeded API (API_URL, default http://localhost:3100) in development mode, and
+ * TEST_DATABASE_URL set to that API's database (see test/support/test-db.ts).
  * The ordering tests need a Kaveri run taking orders right now; outside run windows they are skipped.
  */
 import 'dotenv/config';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { JwtService } from '@nestjs/jwt';
 import { sql } from 'drizzle-orm';
-import { createDb, createPool } from '../../src/db/client';
+import { createDb } from '../../src/db/client';
+import { createTestPool } from '../support/test-db';
 import { loadPrincipal } from '../../src/common/auth';
 import { SystemClock } from '../../src/common/tokens';
 import { AiService, DEFAULT_MODELS, type AiModel, type ChatRequest, type ToolCall } from '../../src/ai/ai.service';
 import { API, call, freshPhone, joinByEmail, login, world } from '../api/support';
 import { MCP_URL, authorize, callJson, connect, exchange, registerClient, signIn, token, waitFor, type Connected } from './support';
 
-const pool = createPool();
+const pool = createTestPool();
 const db = createDb(pool);
 const PHONES = { lead: '9000110001', dean: '9000110002', kitchen: '9000110011', ops: '9000099999', pdkLead: '9000120001' };
 const open: Connected[] = [];

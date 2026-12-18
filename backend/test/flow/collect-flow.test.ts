@@ -7,7 +7,7 @@
  * Talks to the database directly (no API server), so run it against a seeded test database
  * with nothing else connected (PGlite takes one connection at a time). It moves the database's
  * runs forward through tomorrow, so run it LAST, after the API tests, then reseed:
- *   DATABASE_URL=postgres://postgres:postgres@localhost:5544/postgres npx vitest run test/flow
+ *   TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5544/postgres npm run test:flow
  */
 import { PlatformClient } from '../../src/integration/platform';
 import { PlatformSyncService } from '../../src/integration/platform-sync.service';
@@ -15,7 +15,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, inArray } from 'drizzle-orm';
 import * as s from '../../src/db/schema';
 import { createDb } from '../../src/db/client';
-import { Pool } from 'pg';
+import { createTestPool } from '../support/test-db';
 import { ManualClock } from '../../src/common/tokens';
 import type { Principal } from '../../src/common/auth';
 import { MockGateway } from '../../src/common/gateway';
@@ -28,7 +28,7 @@ import { PaymentsService } from '../../src/services/payments.service';
 import { SchedulerService } from '../../src/services/scheduler.service';
 import { ShareService } from '../../src/services/share.service';
 
-const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
+const pool = createTestPool(1);
 const db = createDb(pool);
 afterAll(() => pool.end());
 

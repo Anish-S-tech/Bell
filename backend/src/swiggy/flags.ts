@@ -14,10 +14,14 @@ import { swiggyBase } from './swiggy-auth';
 
 export type SwiggyEnvironment = 'off' | 'stand-in' | 'staging' | 'production';
 
+/** Swiggy's live MCP host: real orders and real money. Nothing (not even SWIGGY_ENV) makes it count as staging. */
+export const SWIGGY_PRODUCTION_HOST = 'mcp.swiggy.com';
+
 export function swiggyEnvironment(): SwiggyEnvironment {
   const b = swiggyBase();
   if (!b) return 'off';
   if (['localhost', '127.0.0.1', '[::1]'].includes(b.hostname)) return 'stand-in';
+  if (b.hostname.toLowerCase() === SWIGGY_PRODUCTION_HOST) return 'production';
   if (/(^|[.-])(staging|stage|sandbox|uat)([.-]|$)/i.test(b.hostname) || process.env.SWIGGY_ENV === 'staging') return 'staging';
   return 'production';
 }

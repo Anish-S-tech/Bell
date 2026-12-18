@@ -1,5 +1,5 @@
 /**
- * "Ask Bell" (doc.txt 10) without an AI model: a student types or says "something spicy under
+ * "Ask Bell" (Swiggy use 10, backend/README.md) without an AI model: a student types or says "something spicy under
  * ₹150 for tonight" and Bell reads it with plain rules (budget, veg, taste, kind of food, time,
  * dish words), then ranks the dishes on runs they can still order. No AI model, no cost per
  * question, the same answer every time, and the screen shows exactly how it read the request.

@@ -801,7 +801,7 @@ label.btn.disabled { opacity: .55; pointer-events: none; }
 .swiggy-cart { margin-top: 12px; }
 .swiggy-account .btn { margin-top: 10px; }
 
-/* ---- Swiggy features from doc.txt (compare, savings, ordering, tracking, Instamart, Dineout, ops) ---- */
+/* ---- Swiggy features (compare, savings, ordering, tracking, Instamart, Dineout, ops) ---- */
 .swiggy-compare, .swiggy-savings, .swiggy-orders, .ask-bell { display: grid; gap: 10px; }
 .swiggy-compare h3, .ask-bell h3, .swiggy-orders h3 { display: flex; align-items: center; gap: 6px; }
 .compare-table { width: 100%; border-collapse: collapse; font-size: 14px; }

@@ -1,5 +1,5 @@
 /**
- * Instamart top-ups (doc.txt 8): after the night's last run, a student can get noodles, milk or
+ * Instamart top-ups (Swiggy use 8, backend/README.md): after the night's last run, a student can get noodles, milk or
  * snacks from Instamart in their own Swiggy account, delivered separately by Swiggy. Search,
  * cart and checkout go through Swiggy's Instamart MCP (/im). Checkout only after the student
  * confirms Swiggy's exact total, and only when ordering is switched on (flags.ts).

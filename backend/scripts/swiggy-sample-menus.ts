@@ -1,5 +1,5 @@
 /**
- * Better test data (doc.txt 15): pulls a few restaurants and their dishes from Swiggy's staging
+ * Better test data (Swiggy use 15, backend/README.md): pulls a few restaurants and their dishes from Swiggy's staging
  * server (or the local stand-in) into seed/swiggy-sample.json, so seeded menus can use realistic
  * dish names and prices. Staging holds test data; production is refused, because Swiggy forbids
  * bulk copying of its real menus.

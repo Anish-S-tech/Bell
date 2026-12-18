@@ -1,5 +1,5 @@
 /**
- * Swiggy for Bell ops (doc.txt 11 and 12), on the ops person's linked Swiggy account, which acts
+ * Swiggy for Bell ops (Swiggy uses 11 and 12, backend/README.md), on the ops person's linked Swiggy account, which acts
  * as Bell's own Swiggy account.
  *
  *  - Scout kitchens: Swiggy restaurants near a college, with rating, distance and menu; link one to
