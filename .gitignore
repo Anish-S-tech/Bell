@@ -1,0 +1,17 @@
+# Dependencies and build output
+node_modules/
+dist/
+
+# Secrets: copy backend/.env.example to backend/.env instead
+.env
+.env.*
+!.env.example
+*.local
+
+# Local data and tooling
+.pglite/
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

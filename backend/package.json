@@ -1,0 +1,53 @@
+{
+  "name": "swiggy-bell-backend",
+  "version": "1.0.0",
+  "description": "Swiggy Bell 9.2 backend: pre-order timetable for campus food",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/src/main.js",
+    "dev": "npm run build && node dist/src/main.js",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "tsx src/db/migrate.ts",
+    "db:seed": "tsx seed/seed.ts",
+    "db:reset": "tsx src/db/reset.ts && npm run db:migrate && npm run db:seed",
+    "db:local": "tsx scripts/local-db.ts",
+    "mcp:ledger": "tsx src/mcp/ledger-server.ts",
+    "smoke": "tsx scripts/smoke.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "sql": "tsx scripts/sql.ts",
+    "mcp:check": "tsx scripts/mcp-check.ts",
+    "test": "vitest run",
+    "test:unit": "vitest run test/unit",
+    "test:api": "vitest run test/api",
+    "test:flow": "vitest run --config vitest.flow.config.mts",
+    "test:mcp": "vitest run test/mcp",
+    "swiggy:sample": "tsx scripts/swiggy-sample-menus.ts",
+    "swiggy:stand-in": "tsx scripts/swiggy-stand-in.ts"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@nestjs/common": "^11.2.12",
+    "@nestjs/core": "^11.2.12",
+    "@nestjs/jwt": "^11.0.2",
+    "@nestjs/platform-express": "^11.2.12",
+    "dotenv": "^18.0.10",
+    "drizzle-orm": "^0.45.4",
+    "pg": "^8.23.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@electric-sql/pglite-socket": "^0.3.3",
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "drizzle-kit": "^0.31.11",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  },
+  "private": true
+}

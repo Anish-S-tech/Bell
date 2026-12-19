@@ -1,0 +1,11 @@
+{
+  "name": "Bell · Campus food on a timetable",
+  "short_name": "Bell",
+  "description": "Pre-order campus food, pay your own share, collect at a known time and place.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#fc8019",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
