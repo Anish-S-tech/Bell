@@ -6,6 +6,7 @@ import { AccountService } from '../services/account.service';
 import { FulfilmentService } from '../services/fulfilment.service';
 import { OrdersService } from '../services/orders.service';
 import { PaymentsService } from '../services/payments.service';
+import { SchedulerService } from '../services/scheduler.service';
 import { ShareService } from '../services/share.service';
 import { SuggestService } from '../services/suggest';
 
@@ -15,6 +16,8 @@ const orderBody = z.object({
   shareLinkCode: z.string().min(6).max(12).optional(),
   items: z.array(z.object({ menuItemId: zUuid, quantity: z.number().int().min(1).max(10) })).min(1).max(15),
   useCredits: z.boolean().optional(),
+  /** Canteen pickup slot (SYS-056); omitted, the earliest with space. */
+  slotAt: z.string().datetime().optional(),
 });
 
 @Controller()
@@ -22,7 +25,7 @@ const orderBody = z.object({
 export class MeController {
   constructor(
     private account: AccountService, private ordersSvc: OrdersService, private share: ShareService,
-    private fulfilment: FulfilmentService, private payments: PaymentsService, private suggestSvc: SuggestService,
+    private fulfilment: FulfilmentService, private payments: PaymentsService, private suggestSvc: SuggestService, private scheduler: SchedulerService,
   ) {}
 
   /** "Ask Bell": dishes on runs the student can still order, read from plain words. No AI model. */
@@ -88,8 +91,14 @@ export class MeController {
   // ---- Bell Share ----
   @Post('share-links')
   createLink(@Me() p: Principal, @Body() body: unknown) {
-    return this.share.create(p.id, parse(z.object({ runId: zUuid, kitchenId: zUuid, handoverPointId: zUuid }), body));
+    return this.share.create(p.id, parse(z.object({ runId: zUuid, kitchenId: zUuid, handoverPointId: zUuid, ownBike: z.boolean().optional() }), body));
   }
+
+  /** The host sends the group's own bike, once it is full enough to have one. */
+  @Post('share-links/:code/send') sendGroup(@Me() p: Principal, @Param('code') code: string) { return this.scheduler.sendGroup(p.id, code); }
+
+  /** The host gives up the own bike: everyone's bags ride with the hostel's batch instead. */
+  @Post('share-links/:code/merge') mergeGroup(@Me() p: Principal, @Param('code') code: string) { return this.scheduler.mergeGroup(p.id, code); }
 
   @Get('share-links/:code') viewLink(@Me() p: Principal, @Param('code') code: string) { return this.share.view(code, p.id); }
 

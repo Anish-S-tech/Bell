@@ -15,6 +15,9 @@ export class KitchenController {
   /** Today's run sheets (IF-03). */
   @Get('run-sheets') sheets(@Me() p: Principal, @Query() q: unknown) { return this.f.kitchenSheets(p, dateQ(q)); }
 
+  /** The day at a glance: every batch coming, what is paid for and what usually comes, and takings. */
+  @Get('day') day(@Me() p: Principal, @Query() q: unknown) { return this.f.kitchenDay(p, dateQ(q)); }
+
   /** Today's run menus for my dishes, with sold-out switches. */
   @Get('menus') menus(@Me() p: Principal, @Query() q: unknown) { return this.f.kitchenMenus(p, dateQ(q)); }
 

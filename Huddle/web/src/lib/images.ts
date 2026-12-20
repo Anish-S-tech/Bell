@@ -25,6 +25,9 @@ export const dishImage = (name: string, category?: string) => img(dishSlug(name,
 export function kitchenImage(name: string, type?: string) {
   if (type === 'instamart' || /instamart/i.test(name)) return img('chips');
   if (/biryani/i.test(name)) return img('biryani');
+  if (/tiffin/i.test(name)) return img('idli');
+  if (/street/i.test(name)) return img('noodles');
+  if (/bake/i.test(name)) return img('puff');
   if (/bowl/i.test(name)) return img('chicken-65');
   if (/wrap|roll/i.test(name)) return img('kathi-roll');
   if (/kulfi|shake|dessert/i.test(name)) return img('kulfi');

@@ -51,7 +51,7 @@ export function buildRunMessage(i: TriggerInput): { rule: TriggerRule; body: str
   const rule = pickRule(i);
   const lockBy = istClock(i.lockAt);
   // Said the way a person would: what, where, when. Never the run's internal name.
-  const ready = istClock(i.readyAt), where = i.lane === 'L1' ? 'at the canteen' : 'at your hostel';
+  const ready = istClock(i.readyAt), where = i.lane === 'L1' ? 'inside college' : 'at your hostel';
   const meals = i.items.filter((x) => x.category === 'meal');
   // One sweet and one drink read better than two sweets; the drink is the one that saves most on its printed price.
   const saves = (x: { pricePaise: number; mrpPaise?: number | null }) => (x.mrpPaise ?? x.pricePaise) - x.pricePaise;

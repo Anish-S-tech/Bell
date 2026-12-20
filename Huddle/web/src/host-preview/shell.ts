@@ -32,7 +32,8 @@ export function go(p: string, replace = false, move?: Move) {
     const returns = !replace && trail[trail.length - 1] === p && !TABS.includes(kind(p));
     places.set(page, screen.querySelector('.body')?.scrollTop ?? 0);
     entering = move ?? (returns ? 'back' : moveTo(p));
-    if (returns) trail.pop(); else if (!replace && page) trail.push(page);
+    // The kitchen, the rider and the others are other people: the student's Back never leads to them.
+    if (returns) trail.pop(); else if (!replace && page && ![page, p].some((x) => ROLES.includes(kind(x)))) trail.push(page);
     place = entering === 'back' ? places.get(p) ?? 0 : 0;
   }
   page = p;
@@ -41,9 +42,11 @@ export function go(p: string, replace = false, move?: Move) {
 }
 /** Back goes to where you came from, never back into a finished checkout. */
 export function back() {
+  if (ROLES.includes(kind(page))) { go(sessionStorage.getItem('huddle.student') ?? 'home', true, 'fade'); return; }
   let p = trail.pop();
+  if (kind(page) === 'group' && p === 'cart') { go(p, true, 'back'); return; }
   while (p && /^(cart|scart|imcart|group|lock)/.test(p)) p = trail.pop();
-  go(p ?? 'home', true, ROLES.includes(kind(page)) ? 'fade' : 'back');
+  go(p && p !== page ? p : 'home', true, 'back');
 }
 /** Moves something that has left the screen onto its own layer, plays its exit, and drops it. */
 function ghost(el: Element, c: string) {

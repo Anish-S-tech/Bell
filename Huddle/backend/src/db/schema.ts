@@ -290,6 +290,8 @@ export const runSchedules = pgTable('run_schedules', {
    */
   slotMinutes: integer('slot_minutes'),
   slotCap: integer('slot_cap'),
+  /** 'fixed': every day it is scheduled for. 'menu': added only on nights students skip the college dinner. */
+  kind: text('kind', { enum: ['fixed', 'menu'] }).notNull().default('fixed'),
   active: boolean('active').notNull().default(true),
 }, (t) => [unique().on(t.campusId, t.name)]);
 
@@ -313,6 +315,9 @@ export const runs = pgTable('runs', {
   slotCap: integer('slot_cap'),
   womenOnly: boolean('women_only').notNull().default(false),
   isLastOfNight: boolean('is_last_of_night').notNull().default(false),
+  /** 'extra': opened because the batch before it filled up. 'group': one group's own bike. Both name their parent run. */
+  kind: text('kind', { enum: ['fixed', 'menu', 'extra', 'group'] }).notNull().default('fixed'),
+  parentRunId: uuid('parent_run_id'),
   forecastOrders: integer('forecast_orders'),
   status: runStatus('status').notNull().default('scheduled'),
   triggerSentAt: ts('trigger_sent_at'),

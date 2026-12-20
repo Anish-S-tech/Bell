@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, inArray, isNull, notExists, sql } from 'drizzle-orm';
+import { getTableColumns, and, asc, desc, eq, inArray, isNull, notExists, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import {
   batchKitchens, creditEntries, deliveryBatches, handoverPoints, kitchens, lastBiteListings,
@@ -39,7 +39,7 @@ export class FulfilmentService {
       .where(and(eq(runs.serviceDate, date), ks === 'all' ? sql`true` : ks.length ? inArray(batchKitchens.kitchenId, ks) : sql`false`))
       .orderBy(asc(runs.readyAt));
     const lines = rows.filter((r) => r.sheet).length
-      ? await this.db.select().from(runSheetLines).where(inArray(runSheetLines.runSheetId, rows.filter((r) => r.sheet).map((r) => r.sheet!.id)))
+      ? await this.db.select({ ...getTableColumns(runSheetLines), holdMinutes: menuItems.holdMinutes }).from(runSheetLines).innerJoin(menuItems, eq(menuItems.id, runSheetLines.menuItemId)).where(inArray(runSheetLines.runSheetId, rows.filter((r) => r.sheet).map((r) => r.sheet!.id)))
       : [];
     // What goes into each bag: the packer needs the dishes and the code, never a name or a price.
     const inBags = rows.length
@@ -62,11 +62,11 @@ export class FulfilmentService {
       return [...bags.values()];
     };
     return rows.map((r) => ({
-      batchKitchenId: r.bk.id, kitchen: r.kitchen, run: r.run.name, lane: r.run.lane, pickupPoint: r.point, status: r.bk.status,
+      batchKitchenId: r.bk.id, runId: r.run.id, kitchen: r.kitchen, run: r.run.name, lane: r.run.lane, pickupPoint: r.point, status: r.bk.status,
       lockAt: r.run.lockAt, packBy: r.run.packBy, readyAt: r.run.readyAt,
       sheet: r.sheet ? {
         version: r.sheet.version, lockedAt: r.sheet.lockedAt, orderCount: r.sheet.orderCount, bagCodes: r.sheet.bagCodes,
-        lines: lines.filter((l) => l.runSheetId === r.sheet!.id).map((l) => ({ item: l.name, temperature: l.temperature, quantity: l.totalQuantity })),
+        lines: lines.filter((l) => l.runSheetId === r.sheet!.id).map((l) => ({ item: l.name, temperature: l.temperature, quantity: l.totalQuantity, holdMinutes: l.holdMinutes })),
         bags: bagsOf(r.bk.id),
       } : null,
       // L3: each guest who tapped "I'm leaving" is cooked for then, whether or not ordering has closed.
@@ -137,6 +137,25 @@ export class FulfilmentService {
   }
 
   /** Today's run menus for the kitchen user's dishes, with the sold-out switch state. */
+  async kitchenDay(p: Principal, date: string) {
+    const ks = this.kitchenIds(p), mine = ks === 'all' ? sql`true` : ks.length ? inArray(orders.kitchenId, ks) : sql`false`;
+    const sells = ks === 'all' ? sql`true` : ks.length ? inArray(menuItems.kitchenId, ks) : sql`false`;
+    const paid = inArray(orders.status, ['open', 'locked', 'packed', 'in_transit', 'at_handover', 'collected', 'last_bite']);
+    const list = await this.db.selectDistinct({ id: runs.id, name: runs.name, kind: runs.kind, lane: runs.lane, status: runs.status, scheduleId: runs.scheduleId, lockAt: runs.lockAt, packBy: runs.packBy, readyAt: runs.readyAt })
+      .from(runs).innerJoin(runMenuItems, eq(runMenuItems.runId, runs.id)).innerJoin(menuItems, eq(menuItems.id, runMenuItems.menuItemId))
+      .where(and(eq(runs.serviceDate, date), eq(runMenuItems.available, true), inArray(runs.status, ['scheduled', 'open', 'locked', 'dispatched', 'at_handover', 'closed']), sells)).orderBy(asc(runs.readyAt));
+    const now = list.length ? await this.db.select({ runId: orders.runId, bags: sql<number>`count(*)::int`, foodPaise: sql<number>`sum(${orders.foodPaise})::int` }).from(orders).where(and(inArray(orders.runId, list.map((r) => r.id)), mine, paid)).groupBy(orders.runId) : [];
+    // What this counter usually packs on the same batch: the last four times it ran.
+    const schedules = [...new Set(list.map((r) => r.scheduleId).filter((x): x is string => !!x))];
+    const past = schedules.length ? await this.db.select({ scheduleId: runs.scheduleId, date: runs.serviceDate, bags: sql<number>`count(*)::int` }).from(orders).innerJoin(runs, eq(runs.id, orders.runId))
+      .where(and(inArray(runs.scheduleId, schedules), sql`${runs.serviceDate} < ${date}`, mine, paid)).groupBy(runs.scheduleId, runs.serviceDate).orderBy(desc(runs.serviceDate)) : [];
+    const batches = list.map(({ scheduleId, ...r }) => {
+      const n = now.find((x) => x.runId === r.id), before = past.filter((x) => x.scheduleId === scheduleId).slice(0, 4);
+      return { ...r, bags: n?.bags ?? 0, foodPaise: n?.foodPaise ?? 0, usual: before.length ? Math.round(before.reduce((a, b) => a + b.bags, 0) / before.length) : null };
+    });
+    return { batches, bags: batches.reduce((a, b) => a + b.bags, 0), foodPaise: batches.reduce((a, b) => a + b.foodPaise, 0) };
+  }
+
   async kitchenMenus(p: Principal, date: string) {
     const ks = this.kitchenIds(p);
     const rows = await this.db.select({ runId: runs.id, run: runs.name, lockAt: runs.lockAt, status: runs.status, menuItemId: menuItems.id, item: menuItems.name, kitchen: kitchens.name, soldOut: runMenuItems.soldOut,

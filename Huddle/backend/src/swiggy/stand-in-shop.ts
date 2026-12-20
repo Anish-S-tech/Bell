@@ -51,6 +51,14 @@ const RESTAURANTS: Restaurant[] = [
     d('si-204-1', 'Rose Milk', 45, true, 'Drinks'), d('si-204-2', 'Cold Coffee', 79, true, 'Drinks', { isBestseller: true }),
     d('si-204-3', 'Mango Lassi', 65, true, 'Drinks'), d('si-204-4', 'Kulfi', 59, true, 'Desserts'), d('si-204-5', 'Gulab Jamun (2 Pcs)', 49, true, 'Desserts'),
   ] },
+  { id: 'si-205', name: 'Sri Annamalai Tiffins (stand-in)', cuisines: ['South Indian', 'Tiffins'], avgRating: 4.5, totalRatings: '3K+', costForTwo: '₹150 for two', areaName: 'Velachery', distanceKm: 2.1, deliveryTimeMinutes: 27, veg: true, offer: null, open: true, dishes: [
+    d('si-205-1', 'Idli (4)', 65, true, 'Tiffin', { isBestseller: true }), d('si-205-2', 'Parotta With Salna', 85, true, 'Tiffin'), d('si-205-3', 'Mini Meals', 119, true, 'Meals'),
+    d('si-205-4', 'Curd Rice', 70, true, 'Meals'), d('si-205-5', 'Medu Vada (2)', 55, true, 'Tiffin'),
+  ] },
+  { id: 'si-206', name: 'Velachery Street Kitchen (stand-in)', cuisines: ['Noodles', 'Rolls'], avgRating: 4.2, totalRatings: '1K+', costForTwo: '₹220 for two', areaName: 'Velachery', distanceKm: 2.4, deliveryTimeMinutes: 30, veg: false, offer: null, open: true, dishes: [
+    d('si-206-1', 'Veg Noodles', 99, true, 'Noodles'), d('si-206-2', 'Egg Noodles', 109, false, 'Noodles'), d('si-206-3', 'Chicken Noodles', 139, false, 'Noodles', { isBestseller: true }),
+    d('si-206-4', 'Chicken Kathi Roll', 125, false, 'Rolls'), d('si-206-5', 'Paneer Kathi Roll', 109, true, 'Rolls'), d('si-206-6', 'Samosa Chaat', 65, true, 'Chaat'),
+  ] },
 ];
 
 const COUPONS: Record<string, { code: string; description: string; flat?: number; percent?: number; upTo?: number; minOrder: number }[]> = {

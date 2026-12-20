@@ -145,7 +145,7 @@ async function insertStatic(db: Db, today: string) {
         campusId: campus.id, name: sc.name, lane: sc.lane, readyTime: sc.readyTime, readyDayOffset: sc.readyDayOffset ?? 0,
         lockOffsetMin: sc.lockOffsetMin, windowMin: sc.windowMin, openOffsetMin: sc.openOffsetMin, daysOfWeek: sc.days,
         examOnly: sc.examOnly ?? false, womenOnly: sc.womenOnly ?? false, capacity: sc.capacity,
-        slotMinutes: sc.slotMinutes ?? null, slotCap: sc.slotCap ?? null,
+        slotMinutes: sc.slotMinutes ?? null, slotCap: sc.slotCap ?? null, kind: sc.onSkippedDinner ? 'menu' : 'fixed',
       }).returning();
       await db.insert(s.scheduleMenuItems).values(sc.menu.map((m) => {
         const it = items.get(m);
@@ -302,6 +302,8 @@ async function main() {
     let plan: Plan;
     if (run.lane === 'L1' && name.startsWith('Tea')) {
       plan = { pool: ctx.users, point: () => 'shelf', kitchens: [['canteen', 1]], count: Math.round((rural ? 12 : 22) * (wk === 6 ? 0.5 : 1) * between(0.75, 1.2)) };
+    } else if (run.lane === 'L1' && name.startsWith('Evening')) {
+      plan = { pool: ctx.users, point: () => 'tiffinstall', kitchens: [['tiffin', 1]], count: Math.round(8 * menuFactor * between(0.7, 1.3)) };
     } else if (run.lane === 'L1') {
       plan = { pool: ctx.users, point: () => 'juicebar', kitchens: [['juice', 1]], count: Math.round(12 * between(0.7, 1.3)) };
     } else if (run.womenOnly) {
@@ -310,9 +312,9 @@ async function main() {
       plan = { pool: ctx.users.filter((u) => u.point !== 'tamira'), point: (u) => u.point, kitchens: [['wraps', 0.75], ['kulfi', 0.25]], count: Math.round(14 * between(0.75, 1.25)) };
     } else if (run.lane === 'L2') {
       const pool = ctx.users.filter((u) => u.point !== 'tamira');
-      const ks: [string, number][] = rural ? [['amutha', 1]] : [['bowls', 0.45], ['wraps', 0.35], ['kulfi', 0.2]];
+      const ks: [string, number][] = rural ? [['amutha', 1]] : [['biryani', 0.25], ['bowls', 0.2], ['wraps', 0.2], ['street', 0.15], ['murugan', 0.1], ['kulfi', 0.1]];
       const dom = Number(run.serviceDate.slice(8, 10));
-      plan = { pool, point: (u) => u.point, kitchens: ks, count: Math.round((rural ? 14 : 34) * menuFactor * (dom >= 25 ? 0.85 : 1) * between(0.8, 1.2)) };
+      plan = { pool, point: (u) => u.point, kitchens: ks, count: Math.round((rural ? 14 : name.startsWith('Night') ? 20 : 11) * menuFactor * (dom >= 25 ? 0.85 : 1) * between(0.8, 1.2)) };
     } else {
       plan = { pool: ctx.users.filter((u) => u.type === 'student' && !u.female), point: () => 'kumaran', kitchens: [['biryani', 1]], count: int(4, 9) };
     }
@@ -324,7 +326,7 @@ async function main() {
 
     // Group links on night runs: a host and 2-6 friends from the same desk.
     const used = new Set<string>();
-    if (run.lane === 'L2' && !run.womenOnly && !name.startsWith('Exam')) {
+    if (run.lane === 'L2' && !run.womenOnly && (rural || name.startsWith('Night'))) {
       const groups = int(1, rural ? 1 : 3);
       for (let g = 0; g < groups; g++) {
         const deskKey = rural ? 'gate' : pick(['cauvery', 'vaigai']);

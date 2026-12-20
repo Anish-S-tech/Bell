@@ -1,5 +1,5 @@
 import { Body, Controller, ForbiddenException, Get, Inject, Param, Post } from '@nestjs/common';
-import { and, asc, eq, gt, inArray, notInArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, notInArray, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { Auth, Me, type Principal } from '../common/auth';
@@ -17,7 +17,8 @@ import { FulfilmentService } from '../services/fulfilment.service';
 import { OrdersService } from '../services/orders.service';
 import { PaymentsService } from '../services/payments.service';
 import { addDays, addMin, isoWeekday, istDate } from '../domain/time';
-import { SchedulerService } from '../services/scheduler.service';
+import { EXTRA_AT, SchedulerService } from '../services/scheduler.service';
+import { NotifyService } from '../services/notify.service';
 import { McpOAuthProvider } from '../mcp/oauth';
 
 /**
@@ -27,6 +28,7 @@ import { McpOAuthProvider } from '../mcp/oauth';
  * up, delivered with photo) and the Ready push. Collecting stays with the student (scan the QR).
  */
 const PARTNER = 'Murugan';
+const addDays7 = () => new Date(Date.now() - 7 * 86_400_000);
 type Step = { done: string; next: string | null };
 
 @Controller('integration/v1/dev/demo')
@@ -35,7 +37,7 @@ export class DemoController {
   constructor(
     @Inject(DB) private db: Db, private scheduler: SchedulerService,
     private fulfilment: FulfilmentService, private dispatch: DispatchService, private oauth: McpOAuthProvider,
-    private catalog: CatalogService, private ordersSvc: OrdersService, private payments: PaymentsService,
+    private catalog: CatalogService, private ordersSvc: OrdersService, private payments: PaymentsService, private notify: NotifyService,
   ) {}
 
   /** A short-lived MCP token for the signed-in student, so the preview can show Bell's MCP server answering. */
@@ -79,7 +81,7 @@ export class DemoController {
     return {
       lane, enabled: true, runId: run.id, opened, trigger: said,
       plate: plate && { mode: plate.mode, served: plate.served, menuFactor: plate.menuFactor, hidden: plate.hidden.map(({ name, why }) => ({ name, why })), weekday: isoWeekday(run.serviceDate) },
-      timetable: { opens: addMin(run.readyAt, -openOffset), lock: run.lockAt, sealed: run.packBy, desk: addMin(run.readyAt, -10), ready: run.readyAt, end: run.windowEndAt, lastBite: run.lastBiteAt },
+      timetable: { opens: openOffset === null ? addMin(run.lockAt, -20) : addMin(run.readyAt, -openOffset), lock: run.lockAt, sealed: run.packBy, desk: addMin(run.readyAt, -10), ready: run.readyAt, end: run.windowEndAt, lastBite: run.lastBiteAt },
     };
   }
 
@@ -98,11 +100,13 @@ export class DemoController {
    * asked for, it is the lane's ordinary one, with room: the canteen's break, and a night with dinners on it.
    */
   private async findRun(campusId: string, lane: 'L1' | 'L2' | 'L3', runId?: string, weekday?: number) {
-    const rows = await this.db.select({ run: runs, openOffset: runSchedules.openOffsetMin }).from(runs).innerJoin(runSchedules, eq(runSchedules.id, runs.scheduleId))
-      .where(and(eq(runs.campusId, campusId), eq(runs.lane, lane), eq(runs.womenOnly, false), eq(runSchedules.examOnly, false), gt(runs.lockAt, new Date()), inArray(runs.status, ['open', 'scheduled']), runId ? eq(runs.id, runId) : undefined, weekday ? sql`extract(isodow from ${runs.serviceDate}) = ${weekday}` : undefined,
+    const rows = await this.db.select({ run: runs, openOffset: runSchedules.openOffsetMin }).from(runs).leftJoin(runSchedules, eq(runSchedules.id, runs.scheduleId))
+      // One asked for by name can be any batch. Otherwise: the night's main one, on a night whose batches can all still be ordered from.
+      .where(and(eq(runs.campusId, campusId), eq(runs.lane, lane), eq(runs.womenOnly, false), runId ? undefined : and(eq(runSchedules.examOnly, false), eq(runs.kind, 'fixed')), gt(runs.lockAt, new Date()), inArray(runs.status, ['open', 'scheduled']), runId ? eq(runs.id, runId) : undefined, weekday ? sql`extract(isodow from ${runs.serviceDate}) = ${weekday}` : undefined,
         runId ? undefined : sql`(select count(*) from ${orders} o where o.run_id = ${runs.id}) <= ${runs.capacity} - 10`,
-        runId || lane !== 'L1' ? undefined : sql`exists (select 1 from ${runMenuItems} r join ${menuItems} m on m.id = r.menu_item_id join ${kitchens} k on k.id = m.kitchen_id where r.run_id = ${runs.id} and k.type = 'canteen')`))
-      .orderBy(asc(runs.lockAt)).limit(runId || weekday || lane !== 'L2' ? 1 : 8);
+        runId || lane !== 'L1' ? undefined : sql`exists (select 1 from ${runMenuItems} r join ${menuItems} m on m.id = r.menu_item_id join ${kitchens} k on k.id = m.kitchen_id where r.run_id = ${runs.id} and k.type = 'canteen')`,
+        runId || lane !== 'L2' ? undefined : sql`not exists (select 1 from runs e where e.campus_id = ${runs.campusId} and e.service_date = ${runs.serviceDate} and e.lane = 'L2' and not e.women_only and e.kind in ('fixed', 'menu') and (e.lock_at <= now() or e.status not in ('open', 'scheduled')))`))
+      .orderBy(asc(runs.serviceDate), lane === 'L2' ? desc(runs.readyAt) : asc(runs.lockAt)).limit(runId || weekday || lane !== 'L2' ? 1 : 16);
     if (runId || weekday || lane !== 'L2') return rows[0] ?? null;
     for (const r of rows) if ((await this.scheduler.plate(this.db, r.run))?.mode !== 'alongside') return r;
     return null;
@@ -143,6 +147,38 @@ export class DemoController {
       joined.push({ name: m.name, dish: dish.name });
     }
     return { joined };
+  }
+
+  /** A busy night, for real: hostel-mates order until this batch is 80% full, and the scheduler answers with another one. */
+  @Post('rush')
+  async rush(@Me() p: Principal, @Body() body: unknown) {
+    this.guard();
+    const { runId } = parse(z.object({ runId: zUuid }), body);
+    const [u] = await this.db.select({ campusId: users.campusId }).from(users).where(eq(users.id, p.id));
+    const run = await this.db.query.runs.findFirst({ where: eq(runs.id, runId) });
+    if (!run || run.campusId !== u.campusId || run.lane !== 'L2') throw notFound('Batch');
+    const detail = await this.catalog.runDetail(runId), shops = [...new Set(detail.menu.filter((m) => m.kitchenType !== 'instamart' && !m.unavailable).map((m) => m.kitchenId))];
+    const want = Math.ceil(run.capacity * EXTRA_AT) - (await this.catalog.placesTaken(this.db, runId));
+    const desks = detail.pickupPoints.filter((x) => !x.womenOnly).map((x) => x.id);
+    const mates = want > 0 ? await this.db.select({ id: users.id, phone: users.phone, desk: users.defaultHandoverPointId }).from(users)
+      .where(and(eq(users.campusId, run.campusId), inArray(users.defaultHandoverPointId, desks), sql`${users.id} <> ${p.id}`, notInArray(users.id, this.db.select({ id: orders.userId }).from(orders).where(eq(orders.runId, runId))))).orderBy(users.phone).limit(want) : [];
+    for (const [i, m] of mates.entries()) {
+      const menu = detail.menu.filter((x) => x.kitchenId === shops[i % shops.length] && !x.unavailable), dish = menu[i % menu.length];
+      const o = await this.ordersSvc.create(m.id, { runId, handoverPointId: m.desk!, items: [{ menuItemId: dish.id, quantity: Math.max(1, Math.ceil(4000 / dish.pricePaise)) }] });
+      await this.payments.capture(o.payment.providerOrderId, { payerPhone: m.phone ?? undefined });
+    }
+    return { joined: mates.length, extra: await this.scheduler.extraBatches() };
+  }
+
+  /** The partner's week and what is coming next, for their own screen between trips. */
+  @Get('rider-week')
+  async riderWeek(@Me() p: Principal) {
+    this.guard();
+    const [u] = await this.db.select({ campusId: users.campusId }).from(users).where(eq(users.id, p.id));
+    const [w] = await this.db.select({ trips: sql<number>`count(*)::int`, bags: sql<number>`coalesce(sum(${vehicleAssignments.orderCount}), 0)::int`, minutes: sql<number>`coalesce(avg(extract(epoch from ${vehicleAssignments.arrivedAt} - ${vehicleAssignments.departedAt}) / 60), 0)::int` })
+      .from(vehicleAssignments).innerJoin(users, eq(users.id, vehicleAssignments.riderUserId))
+      .where(and(eq(users.campusId, u.campusId!), sql`${users.name} like ${`${PARTNER}%`}`, sql`${vehicleAssignments.arrivedAt} is not null`, gt(vehicleAssignments.bookedAt, addDays7())));
+    return w;
   }
 
   /** Who holds the other phones in this order's run, to open their own screens (development sessions). */
@@ -248,7 +284,7 @@ export class DemoController {
   async state(@Me() p: Principal, @Param('id') id: string) {
     this.guard();
     const { order, run, readySent } = await this.load(p, id);
-    return { status: order.status, lane: run.lane, bagCode: order.bagCode, bags: await this.bagsWith(order), readySent, next: this.nextLabel(order.status, run.lane, readySent) };
+    return { status: order.status, runId: run.id, lane: run.lane, bagCode: order.bagCode, bags: await this.bagsWith(order), readySent, next: this.nextLabel(order.status, run.lane, readySent) };
   }
 
   @Post('orders/:id/advance')
@@ -341,7 +377,7 @@ export class DemoController {
   @Post('orders/:id/trip')
   async ride(@Me() p: Principal, @Param('id') id: string, @Body() body: unknown) {
     this.guard();
-    const { step, at } = parse(z.object({ step: z.enum(['accept', 'decline', 'pickup', 'move', 'drop']), at: z.number().min(0).max(1).optional() }), body);
+    const { step, at } = parse(z.object({ step: z.enum(['accept', 'decline', 'pickup', 'move', 'drop', 'gate']), at: z.number().min(0).max(1).optional() }), body);
     const { order } = await this.load(p, id);
     const list = await this.jobs(order.bagCode);
     for (const va of list) {
@@ -354,6 +390,12 @@ export class DemoController {
         if (route && va.arrivedAt === null) await send('job.location', route(step === 'pickup' ? 0.04 : at ?? 0.4));
       }
       if (step === 'drop') await send('job.delivered', { photoUrl: `http://localhost:3901/__proof/${va.id}.svg` });
+    }
+    // Held up at the gate: everyone whose bag is on this bike hears it, so nobody stands waiting.
+    if (step === 'gate') {
+      const codes = [...new Set(list.flatMap((v) => v.bagCodes))];
+      const on = await this.db.select({ id: orders.id, userId: orders.userId, runId: orders.runId, bagCode: orders.bagCode }).from(orders).where(inArray(orders.bagCode, codes));
+      await this.notify.enqueue(this.db, on.map((o) => ({ userId: o.userId, orderId: o.id, runId: o.runId, kind: 'general' as const, body: `${PARTNER} is at your gate with bag ${o.bagCode}. The desk is letting them in.` })));
     }
     // Declined: Swiggy is asked again at once, and the trip goes back out to partners.
     if (step === 'decline') await this.dispatch.requestJobs(50);

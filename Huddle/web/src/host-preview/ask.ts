@@ -126,7 +126,7 @@ export async function say(text: string) {
 
 const card = (d: Dish) => `<span class="dc"><img src="${pic(d.name, d.category)}" alt=""/><span><b>${esc(d.name)}</b><small>${rupees(d.pricePaise)}</small></span><button data-act="say" data-text="Order the ${esc(d.name.toLowerCase())}">Order</button></span>`;
 const show = (list: Dish[], text: string) => { mem.shown = list.slice(0, 3); mem.quote = null; return `${text}<span class="dcs">${mem.shown.map(card).join('')}</span>`; };
-const whenWhere = (l: Lane) => (l === 'L3' ? `${esc(day(l))} from ${readyTime(l)}, at the restaurant` : `${esc(day(l))} ${readyTime(l)}, ${l === 'L2' ? `at ${esc(desk())}` : 'on the canteen shelf'}`);
+const whenWhere = (l: Lane) => (l === 'L3' ? `${esc(day(l))} from ${readyTime(l)}, at the restaurant` : `${esc(day(l))} ${readyTime(l)}, ${l === 'L2' ? `at ${esc(desk())}` : 'at the counter inside college'}`);
 
 /** Prices it, then asks Huddle to place it. Huddle's server puts the total to the student; only a yes places it. */
 async function order(d: Dish, quantity: number, call: Call, also: Dish[] = []) {

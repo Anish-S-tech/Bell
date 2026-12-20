@@ -23,6 +23,8 @@ export interface ScheduleSeed {
   days: number[]; examOnly?: boolean; womenOnly?: boolean; capacity: number; menu: string[]; /** kitchenKey:itemName */
   /** L1 pickup slots (SYS-056): the window is cut into slots of this many minutes, each capped. */
   slotMinutes?: number; slotCap?: number;
+  /** Added only on nights students skip the college dinner (upma Thursday). */
+  onSkippedDinner?: boolean;
 }
 export interface CampusSeed {
   code: string; name: string; city: string; mode: 'A' | 'B' | 'C' | 'D' | 'E'; language: string;
@@ -47,6 +49,10 @@ export interface CampusSeed {
 const ALL_DAYS = [1, 2, 3, 4, 5, 6, 7];
 const MON_SAT = [1, 2, 3, 4, 5, 6];
 const MON_FRI = [1, 2, 3, 4, 5];
+/** Outside food one Swiggy bike can bring to the hostel hot, and Instamart's few. The plate rule trims it to the night. */
+const ONE_BIKE_MENU = ['biryani:Chicken biryani', 'biryani:Veg biryani', 'biryani:Mutton biryani', 'bowls:Egg bhurji bowl', 'bowls:Chicken 65 rice bowl', 'bowls:Rajma chawal bowl', 'bowls:Paneer butter masala bowl', 'bowls:Chicken 65 (side)', 'wraps:Kothu parotta', 'wraps:Chicken wrap', 'wraps:Paneer wrap', 'wraps:Egg roll',
+  'murugan:Idli (4)', 'murugan:Parotta with salna', 'murugan:Mini meals', 'murugan:Curd rice', 'murugan:Medu vada (2)', 'street:Veg noodles', 'street:Egg noodles', 'street:Chicken noodles', 'street:Chicken kathi roll', 'street:Paneer kathi roll', 'street:Samosa chaat',
+  'kulfi:Hot badam milk', 'kulfi:Mysore pak', 'kulfi:Gulab jamun (2)', 'instamart:Iced coffee', 'instamart:Energy drink', 'instamart:Masala buttermilk', 'instamart:Chocolate brownie', 'instamart:Spicy noodle cup', 'instamart:Potato chips', 'instamart:Cola 500 ml', 'instamart:Chocolate bar'];
 
 export const CAMPUSES: CampusSeed[] = [
   {
@@ -78,6 +84,51 @@ export const CAMPUSES: CampusSeed[] = [
           { name: 'Watermelon juice', category: 'drink', price: 40, temperature: 'cold' },
           { name: 'Fruit bowl', category: 'snack', price: 50, temperature: 'cold', light: true },
           { name: 'Sprouts chaat', category: 'snack', price: 45, temperature: 'ambient', light: true },
+        ],
+      },
+      {
+        key: 'tiffin', name: 'Anna Tiffin Stall', type: 'inside_outlet', rideMinutes: 0, maxBatch: 60, opensAt: '07:00', closesAt: '22:00', commissionBp: 500,
+        items: [
+          { name: 'Idli (2)', category: 'meal', price: 20, temperature: 'hot', hold: 40 },
+          { name: 'Plain dosa', category: 'meal', price: 30, temperature: 'hot', hold: 15 },
+          { name: 'Masala dosa', category: 'meal', price: 45, temperature: 'hot', hold: 15 },
+          { name: 'Parotta with salna', category: 'meal', price: 45, temperature: 'hot', hold: 35 },
+          { name: 'Egg kothu parotta', category: 'meal', price: 70, temperature: 'hot', hold: 40 },
+          { name: 'Curd rice', category: 'meal', price: 35, temperature: 'ambient' },
+          { name: 'Medu vada', category: 'snack', price: 12, temperature: 'hot', hold: 30 },
+          { name: 'Sukku coffee', category: 'drink', price: 15, temperature: 'hot', hold: 30 },
+        ],
+      },
+      {
+        key: 'bakery', name: 'Campus Bakehouse', type: 'inside_outlet', rideMinutes: 0, maxBatch: 50, opensAt: '08:00', closesAt: '22:00', commissionBp: 500,
+        items: [
+          { name: 'Egg puff', category: 'snack', price: 20, temperature: 'hot', hold: 40 },
+          { name: 'Chicken sandwich', category: 'snack', price: 60, temperature: 'ambient' },
+          { name: 'Grilled veg sandwich', category: 'snack', price: 50, temperature: 'hot', hold: 25 },
+          { name: 'Chocolate brownie', category: 'dessert', price: 35, temperature: 'ambient' },
+          { name: 'Rose milk', category: 'drink', price: 25, temperature: 'cold' },
+          { name: 'Cold coffee', category: 'drink', price: 40, temperature: 'cold' },
+        ],
+      },
+      {
+        key: 'murugan', swiggyId: 'si-205', name: 'Sri Annamalai Tiffins', type: 'restaurant', rideMinutes: 7, lat: 12.9879, lng: 80.2203, maxBatch: 50,
+        items: [
+          { name: 'Idli (4)', category: 'meal', price: 45, temperature: 'hot', hold: 40 },
+          { name: 'Parotta with salna', category: 'meal', price: 60, temperature: 'hot', hold: 35 },
+          { name: 'Mini meals', category: 'meal', price: 85, temperature: 'hot', hold: 45 },
+          { name: 'Curd rice', category: 'meal', price: 50, temperature: 'ambient' },
+          { name: 'Medu vada (2)', category: 'snack', price: 40, temperature: 'hot', hold: 30 },
+        ],
+      },
+      {
+        key: 'street', swiggyId: 'si-206', name: 'Velachery Street Kitchen', type: 'restaurant', rideMinutes: 8, lat: 12.9836, lng: 80.2139, maxBatch: 50,
+        items: [
+          { name: 'Veg noodles', category: 'meal', price: 69, temperature: 'hot', hold: 35 },
+          { name: 'Egg noodles', category: 'meal', price: 79, temperature: 'hot', hold: 35 },
+          { name: 'Chicken noodles', category: 'meal', price: 99, temperature: 'hot', hold: 35 },
+          { name: 'Chicken kathi roll', category: 'meal', price: 89, temperature: 'hot', hold: 30 },
+          { name: 'Paneer kathi roll', category: 'meal', price: 79, temperature: 'hot', hold: 30 },
+          { name: 'Samosa chaat', category: 'snack', price: 45, temperature: 'hot', hold: 25 },
         ],
       },
       {
@@ -142,27 +193,34 @@ export const CAMPUSES: CampusSeed[] = [
     points: [
       { key: 'shelf', name: 'Canteen express shelf', type: 'N1_canteen_shelf', lane: 'L1', block: 'Academic Block', kitchen: 'canteen', lat: 12.9791, lng: 80.2212 },
       { key: 'juicebar', name: 'Juice Bar counter', type: 'N4_inside_outlet', lane: 'L1', block: 'Academic Block', kitchen: 'juice', lat: 12.9794, lng: 80.2218 },
+      { key: 'tiffinstall', name: 'Tiffin Stall counter', type: 'N4_inside_outlet', lane: 'L1', block: 'Academic Block', kitchen: 'tiffin', lat: 12.9789, lng: 80.2226 },
+      { key: 'bakehouse', name: 'Bakehouse counter', type: 'N4_inside_outlet', lane: 'L1', block: 'Academic Block', kitchen: 'bakery', lat: 12.9796, lng: 80.2207 },
       { key: 'cauvery', name: 'Cauvery Hostel desk', type: 'N2_drop_desk', lane: 'L2', block: 'Cauvery Hostel', lat: 12.9772, lng: 80.2231 },
       { key: 'vaigai', name: 'Vaigai Hostel desk', type: 'N2_drop_desk', lane: 'L2', block: 'Vaigai Hostel', hasFreezer: true, lat: 12.9768, lng: 80.2244 },
       { key: 'tamira', name: 'Tamirabarani warden desk', type: 'N2_drop_desk', lane: 'L2', block: 'Tamirabarani Hostel', womenOnly: true, hasFreezer: true, lat: 12.9801, lng: 80.2249 },
       { key: 'gate', name: 'Main Gate desk', type: 'N2_drop_desk', lane: 'L2', block: 'Main Gate', lat: 12.9810, lng: 80.2196 },
       { key: 'kumaran', name: 'Kumaran Biryani Point counter', type: 'N3_restaurant_counter', lane: 'L3', kitchen: 'biryani', lat: 12.9902, lng: 80.2180 },
+      { key: 'murugancounter', name: 'Sri Annamalai Tiffins counter', type: 'N3_restaurant_counter', lane: 'L3', kitchen: 'murugan', lat: 12.9879, lng: 80.2203 },
+      { key: 'streetcounter', name: 'Velachery Street Kitchen counter', type: 'N3_restaurant_counter', lane: 'L3', kitchen: 'street', lat: 12.9836, lng: 80.2139 },
     ],
     schedules: [
       { name: 'Tea-break run', lane: 'L1', readyTime: '10:30', lockOffsetMin: 8, windowMin: 15, slotMinutes: 5, slotCap: 15, openOffsetMin: 150, days: MON_SAT, capacity: 40,
-        menu: ['canteen:Masala puff', 'canteen:Samosa', 'canteen:Veg sandwich', 'canteen:Tea', 'canteen:Filter coffee', 'canteen:Lemon juice'] },
+        menu: ['canteen:Masala puff', 'canteen:Samosa', 'canteen:Veg sandwich', 'canteen:Tea', 'canteen:Filter coffee', 'canteen:Lemon juice', 'tiffin:Idli (2)', 'tiffin:Plain dosa', 'tiffin:Masala dosa', 'tiffin:Medu vada', 'tiffin:Sukku coffee', 'juice:Watermelon juice', 'juice:Fruit bowl', 'juice:Sprouts chaat', 'bakery:Egg puff', 'bakery:Chicken sandwich', 'bakery:Grilled veg sandwich', 'bakery:Chocolate brownie', 'bakery:Rose milk', 'bakery:Cold coffee'] },
       { name: 'Lunch-break run', lane: 'L1', readyTime: '12:45', lockOffsetMin: 20, windowMin: 15, slotMinutes: 5, slotCap: 10, openOffsetMin: 180, days: MON_FRI, capacity: 30,
-        menu: ['juice:Watermelon juice', 'juice:Fruit bowl', 'juice:Sprouts chaat'] },
+        menu: ['juice:Watermelon juice', 'juice:Fruit bowl', 'juice:Sprouts chaat', 'tiffin:Curd rice', 'tiffin:Parotta with salna', 'tiffin:Egg kothu parotta', 'tiffin:Masala dosa', 'bakery:Chicken sandwich', 'bakery:Grilled veg sandwich', 'bakery:Rose milk', 'bakery:Cold coffee'] },
+      { name: 'Evening run', lane: 'L1', readyTime: '19:30', lockOffsetMin: 8, windowMin: 45, slotMinutes: 15, slotCap: 15, openOffsetMin: 180, days: ALL_DAYS, capacity: 45,
+        menu: ['tiffin:Idli (2)', 'tiffin:Plain dosa', 'tiffin:Masala dosa', 'tiffin:Parotta with salna', 'tiffin:Egg kothu parotta', 'tiffin:Curd rice', 'tiffin:Medu vada', 'tiffin:Sukku coffee', 'bakery:Egg puff', 'bakery:Chicken sandwich', 'bakery:Grilled veg sandwich', 'bakery:Chocolate brownie', 'bakery:Rose milk', 'bakery:Cold coffee'] },
       { name: "Women's hostel run", lane: 'L2', readyTime: '20:15', lockOffsetMin: 75, windowMin: 10, openOffsetMin: 195, days: ALL_DAYS, womenOnly: true, capacity: 24,
         menu: ['bowls:Egg bhurji bowl', 'bowls:Paneer butter masala bowl', 'kulfi:Hot badam milk', 'kulfi:Gulab jamun (2)', 'kulfi:Mysore pak', 'bowls:Chicken 65 (side)', 'instamart:Iced coffee', 'instamart:Energy drink', 'instamart:Masala buttermilk', 'instamart:Chocolate brownie', 'instamart:Cola 500 ml'] },
-      { name: 'Night run', lane: 'L2', readyTime: '22:15', lockOffsetMin: 75, windowMin: 10, openOffsetMin: 195, days: ALL_DAYS, capacity: 80,
-        // Biryani and something cold from Instamart, on one bike: the order this run exists for.
-        menu: ['biryani:Chicken biryani', 'biryani:Veg biryani', 'biryani:Mutton biryani', 'bowls:Egg bhurji bowl', 'bowls:Chicken 65 rice bowl', 'bowls:Rajma chawal bowl', 'bowls:Chicken 65 (side)', 'wraps:Kothu parotta', 'wraps:Chicken wrap', 'wraps:Egg roll',
-          'kulfi:Hot badam milk', 'kulfi:Mysore pak', 'kulfi:Gulab jamun (2)', 'instamart:Iced coffee', 'instamart:Energy drink', 'instamart:Masala buttermilk', 'instamart:Chocolate brownie', 'instamart:Spicy noodle cup', 'instamart:Potato chips', 'instamart:Cola 500 ml', 'instamart:Chocolate bar'] },
-      { name: 'Exam late run', lane: 'L2', readyTime: '00:15', readyDayOffset: 1, lockOffsetMin: 75, windowMin: 10, openOffsetMin: 240, days: ALL_DAYS, examOnly: true, capacity: 40,
+      // The hostel's batches. Two every night; a third on nights students skip the college dinner; the
+      // scheduler adds another when one fills up. Biryani and something cold, on one bike, is what they are for.
+      { name: 'Dinner run', lane: 'L2', readyTime: '20:30', lockOffsetMin: 60, windowMin: 10, openOffsetMin: 90, days: ALL_DAYS, capacity: 40, menu: ONE_BIKE_MENU },
+      { name: 'Skipped-dinner run', lane: 'L2', readyTime: '21:20', lockOffsetMin: 60, windowMin: 10, openOffsetMin: 140, days: ALL_DAYS, capacity: 40, onSkippedDinner: true, menu: ONE_BIKE_MENU },
+      { name: 'Night run', lane: 'L2', readyTime: '22:15', lockOffsetMin: 75, windowMin: 10, openOffsetMin: 195, days: ALL_DAYS, capacity: 40, menu: ONE_BIKE_MENU },
+      { name: 'Exam late run', lane: 'L2', readyTime: '00:15', readyDayOffset: 1, lockOffsetMin: 75, windowMin: 10, openOffsetMin: 315, days: ALL_DAYS, examOnly: true, capacity: 40,
         menu: ['wraps:Chicken wrap', 'wraps:Paneer wrap', 'wraps:Egg roll', 'kulfi:Hot badam milk', 'instamart:Iced coffee', 'instamart:Energy drink', 'instamart:Masala buttermilk', 'instamart:Chocolate brownie', 'instamart:Spicy noodle cup', 'instamart:Cup noodles', 'instamart:Chocolate bar'] },
       { name: 'Weekend outing', lane: 'L3', readyTime: '13:00', lockOffsetMin: 60, windowMin: 120, openOffsetMin: 300, days: [6, 7], capacity: 30,
-        menu: ['biryani:Chicken biryani', 'biryani:Mutton biryani', 'biryani:Veg biryani', 'biryani:Chicken 65 (half)'] },
+        menu: ['biryani:Chicken biryani', 'biryani:Mutton biryani', 'biryani:Veg biryani', 'biryani:Chicken 65 (half)', 'murugan:Idli (4)', 'murugan:Parotta with salna', 'murugan:Mini meals', 'murugan:Curd rice', 'street:Veg noodles', 'street:Egg noodles', 'street:Chicken noodles', 'street:Chicken kathi roll', 'street:Samosa chaat'] },
     ],
     vending: ['Potato chips', 'Cola 500 ml', 'Chocolate bar'],
     messWeek: [
@@ -197,6 +255,10 @@ export const CAMPUSES: CampusSeed[] = [
       { name: 'Kulfi Corner packer', role: 'kitchen_staff', kitchen: 'kulfi' },
       { name: 'Instamart picker', role: 'kitchen_staff', kitchen: 'instamart' },
       { name: 'Kumaran counter', role: 'kitchen_staff', kitchen: 'biryani' },
+      { name: 'Tiffin Stall staff', role: 'kitchen_staff', kitchen: 'tiffin' },
+      { name: 'Bakehouse staff', role: 'kitchen_staff', kitchen: 'bakery' },
+      { name: 'Annamalai Tiffins packer', role: 'kitchen_staff', kitchen: 'murugan' },
+      { name: 'Street Kitchen packer', role: 'kitchen_staff', kitchen: 'street' },
     ],
   },
   {

@@ -37,7 +37,7 @@ Log in with any seeded phone. The development OTP is always `123456`.
 | Chennai campus lead / Dean | 9000110001 / 9000110002 |
 | Chennai delivery stand-ins (play Swiggy's partners in development) | 9000110003–06 |
 | Chennai desk attendants (Cauvery, Vaigai, warden desk, gate) | 9000110007–10 |
-| Chennai kitchens (canteen, juice bar, Bowl Theory, Wraps, Kulfi, Instamart, Kumaran) | 9000110011–17 |
+| Chennai kitchens (canteen, juice bar, Bowl Theory, Wraps, Kulfi, Instamart, Kumaran, Anna Tiffin, Bakehouse, Sri Annamalai, Velachery Street) | 9000110011–21 |
 | Chennai students, staff, visitors | 9000010001–9000010087 |
 | Pudukkottai campus lead / Principal / riders / gate / canteen | 9000120001–06 |
 | Pudukkottai students and staff | 9000020001–9000020037 |
@@ -46,7 +46,7 @@ Log in with any seeded phone. The development OTP is always `123456`.
 
 Every college, kitchen and person is fictional.
 
-- **Kaveri Institute of Technology, Chennai** (Mode D): canteen shelf and juice bar (L1), three hostel desks plus a gate desk for staff (L2), a biryani hotel for weekend outings (L3), Instamart add-ons. Runs: 10:30 tea break, 12:45 lunch break, 8:15 PM women's hostel run (before the 9:30 PM curfew), 10:15 PM night run, 12:15 AM exam run (exam week), weekend outing.
+- **Kaveri Institute of Technology, Chennai** (Mode D): canteen, juice bar, tiffin stall and bakehouse (L1), three hostel desks plus a gate desk for staff (L2), a biryani hotel for weekend outings (L3), Instamart add-ons. Runs: 10:30 tea break, 12:45 lunch break, 7:30 PM evening pickup, 8:15 PM women's hostel run (before the 9:30 PM curfew), 8:30 PM dinner batch, 9:20 PM on nights the mess menu gets skipped, 10:15 PM night run, 12:15 AM exam run (exam week), weekend outing.
 - **Thenmozhi College of Engineering, Pudukkottai** (Mode C): canteen (L1) and one gate desk (L2), served by a hotel that is not on Swiggy and gets its run sheet on WhatsApp. L3 is switched off.
 
 The seed does not insert finished records. It **replays the last 14 days through the real services** on a manual clock: orders, group links, payments, locks, run sheets, packing, Swiggy bike jobs (pickup, drop with photo, a few slow ones that earn food-age credit), "Ready", collections, delegate codes, Last-Bite, late kitchens and credits. Today is replayed up to the current time, so tonight's runs are open. A typical seed gives about 1,500 orders and 9,000 Ledger scans.

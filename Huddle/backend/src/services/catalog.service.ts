@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import {
   campuses, campusBlocks, handoverPoints, kitchens, laneSwitches, menuItems, orderItems, orders, pricingRules,
@@ -9,7 +9,7 @@ import { CLOCK, Clock, DB } from '../common/tokens';
 import { notFound } from '../common/errors';
 import { DEFAULT_RULES, FeeRule } from '../domain/pricing';
 import { addMin, istAt, istDate, openAt } from '../domain/time';
-import { rideTemperatureOk } from '../domain/vehicles';
+import { planVehicles, rideTemperatureOk } from '../domain/vehicles';
 
 type Lane = 'L1' | 'L2' | 'L3';
 
@@ -85,7 +85,8 @@ export class CatalogService {
   /** Runs a user can order on now, with places left. */
   async listRuns(campusId: string, opts: { date?: string; lane?: Lane }) {
     const now = this.clock.now();
-    const conds = [eq(runs.campusId, campusId)];
+    // A group's own bike is theirs: it is never offered to anyone else.
+    const conds = [eq(runs.campusId, campusId), ne(runs.kind, 'group')];
     if (opts.lane) conds.push(eq(runs.lane, opts.lane));
     if (opts.date) conds.push(eq(runs.serviceDate, opts.date));
     else conds.push(gt(runs.windowEndAt, now));
@@ -100,7 +101,7 @@ export class CatalogService {
 
   runView(r: typeof runs.$inferSelect, taken: number, now: Date) {
     return {
-      id: r.id, name: r.name, lane: r.lane, serviceDate: r.serviceDate, status: r.status,
+      id: r.id, name: r.name, kind: r.kind, lane: r.lane, serviceDate: r.serviceDate, status: r.status,
       opensAt: r.opensAt, orderBy: r.lockAt, readyAt: r.readyAt, windowEndAt: r.windowEndAt, womenOnly: r.womenOnly,
       placesLeft: Math.max(0, r.capacity - taken), canOrder: r.status === 'open' && now < r.lockAt && taken < r.capacity,
     };
@@ -115,6 +116,25 @@ export class CatalogService {
     // The kitchen must be open when it packs the food (T-25); Instamart is always open.
     if (i.kitchenType !== 'instamart' && !openAt(i.opensAt, i.closesAt, run.packBy)) return 'kitchen_closed';
     return null;
+  }
+
+  /**
+   * The day's batches on this run's lane, for choosing a time: fixed ones, ones added for tonight's
+   * menu, and extra ones opened because another filled. Counts only, never names.
+   */
+  async batches(runId: string) {
+    const now = this.clock.now();
+    const run = await this.db.query.runs.findFirst({ where: eq(runs.id, runId) });
+    if (!run) throw notFound('Run');
+    const list = await this.db.select().from(runs).where(and(eq(runs.campusId, run.campusId), eq(runs.lane, run.lane), eq(runs.serviceDate, run.serviceDate), eq(runs.womenOnly, run.womenOnly),
+      inArray(runs.status, ['scheduled', 'open']), gt(runs.lockAt, now), or(ne(runs.kind, 'group'), eq(runs.id, run.id)))).orderBy(asc(runs.readyAt));
+    if (!list.length) return [];
+    const bags = await this.db.select({ runId: orders.runId, bk: orders.batchKitchenId, n: sql<number>`count(*)::int` }).from(orders)
+      .where(and(inArray(orders.runId, list.map((r) => r.id)), inArray(orders.status, [...LIVE_ORDER]))).groupBy(orders.runId, orders.batchKitchenId);
+    return list.map((r) => {
+      const mine = bags.filter((b) => b.runId === r.id), ordered = mine.reduce((a, b) => a + b.n, 0);
+      return { id: r.id, name: r.name, kind: r.kind, readyAt: r.readyAt, orderBy: r.lockAt, ordered, capacity: r.capacity, full: ordered >= r.capacity, bikes: r.lane === 'L2' ? mine.reduce((a, b) => a + planVehicles(b.n).length, 0) : 0 };
+    });
   }
 
   /** Run detail with its Run Menu. */
@@ -141,10 +161,22 @@ export class CatalogService {
       .from(handoverPoints)
       .where(and(eq(handoverPoints.campusId, run.campusId), eq(handoverPoints.active, true), inArray(handoverPoints.type, LANE_POINT_TYPES[run.lane] as any)));
     const taken = await this.placesTaken(this.db, runId);
+    // Who cooks, and where: inside the college (which block), or outside (how far from the hostels).
+    const at = await this.db.select({ id: kitchens.id, name: kitchens.name, type: kitchens.type, lat: kitchens.lat, lng: kitchens.lng, block: campusBlocks.name }).from(kitchens)
+      .leftJoin(handoverPoints, and(eq(handoverPoints.kitchenId, kitchens.id), eq(handoverPoints.active, true))).leftJoin(campusBlocks, eq(campusBlocks.id, handoverPoints.blockId))
+      .where(inArray(kitchens.id, [...new Set(items.map((i) => i.kitchenId)), '00000000-0000-0000-0000-000000000000']));
+    const [home] = await this.db.select({ lat: handoverPoints.lat, lng: handoverPoints.lng }).from(handoverPoints)
+      .where(and(eq(handoverPoints.campusId, run.campusId), eq(handoverPoints.lane, 'L2'), eq(handoverPoints.active, true))).orderBy(asc(handoverPoints.name)).limit(1);
+    const places = [...new Map(at.map((k) => [k.id, k])).values()].map((k) => {
+      const inside = ['canteen', 'inside_outlet'].includes(k.type);
+      const km = !inside && k.lat && k.lng && home?.lat && home.lng ? Math.hypot((+k.lat - +home.lat) * 111, (+k.lng - +home.lng) * 108) : null;
+      return { id: k.id, name: k.name, type: k.type, inside, block: inside ? k.block : null, km: km === null ? null : +km.toFixed(1) };
+    });
     return {
       ...this.runView(run, taken, this.clock.now()),
       slots: await this.slots(this.db, run),
       menu: items,
+      places,
       pickupPoints: points.filter((p) => !run.womenOnly || p.womenOnly),
     };
   }
@@ -172,7 +204,7 @@ export class CatalogService {
   async snap(campusId: string, lane: Lane, preferred: Date, tx: Tx = this.db) {
     const now = this.clock.now();
     const candidates = await tx.select().from(runs)
-      .where(and(eq(runs.campusId, campusId), eq(runs.lane, lane), inArray(runs.status, ['scheduled', 'open']), gt(runs.lockAt, now)))
+      .where(and(eq(runs.campusId, campusId), eq(runs.lane, lane), ne(runs.kind, 'group'), inArray(runs.status, ['scheduled', 'open']), gt(runs.lockAt, now)))
       .orderBy(asc(runs.readyAt)).limit(20);
     const withSpace: { run: typeof runs.$inferSelect; taken: number }[] = [];
     for (const run of candidates) {

@@ -5,6 +5,9 @@
  */
 export const BIKE_CAPACITY = 8;
 
+/** A group this big fills a bike, so it can have one to itself instead of waiting for the hostel's batch. */
+export const OWN_BIKE_MIN = BIKE_CAPACITY;
+
 export function planVehicles(orderCount: number): { vehicleType: 'bike'; orderCount: number }[] {
   if (orderCount <= 0) return [];
   const jobs = Math.ceil(orderCount / BIKE_CAPACITY);

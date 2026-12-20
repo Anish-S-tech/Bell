@@ -158,7 +158,7 @@ export function createBellMcpServer(d: BellMcpDeps, p: Principal): McpServer {
   server.registerTool('whats_on', {
     title: "See what's open",
     description: 'Upcoming runs on a campus: what can be ordered now, the order-by cut-off, ready time and places left. '
-      + 'Lanes: L1 canteen shelf, L2 hostel desks, L3 restaurant counter. Times are UTC ISO strings; campuses run on IST.',
+      + 'Lanes: L1 pickup inside the college, L2 hostel desks, L3 restaurant counter. Times are UTC ISO strings; campuses run on IST.',
     inputSchema: { campus: z.string().optional().describe('Campus code; defaults to your own'), lane: zLane.optional(), date: zDate.optional() },
     outputSchema: { campus: z.object({ code: z.string(), name: z.string() }).loose(), runs: z.array(z.object({ id: z.string(), name: z.string(), lane: z.string(), status: z.string(), canOrder: z.boolean(), placesLeft: z.number() }).loose()) },
     annotations: { readOnlyHint: true, openWorldHint: false },

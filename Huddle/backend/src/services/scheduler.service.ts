@@ -9,9 +9,10 @@ import {
 import { CLOCK, Clock, DB } from '../common/tokens';
 import { recordScan, recordScans } from '../common/ledger';
 import { forecastOrders } from '../domain/forecast';
-import { type Plate, plateFor } from '../domain/plate';
+import { type Plate, plateFor, REPLACE_AT } from '../domain/plate';
+import { conflict, notFound } from '../common/errors';
 import { buildRunMessage, validateMessage } from '../domain/triggers';
-import { FOOD_AGE_MAX_MIN, planVehicles } from '../domain/vehicles';
+import { FOOD_AGE_MAX_MIN, OWN_BIKE_MIN, planVehicles } from '../domain/vehicles';
 import { addDays, addMin, istAt, istClock, istDate, isoWeekday, istHour, rupees } from '../domain/time';
 import { CatalogService, LANE_POINT_TYPES } from './catalog.service';
 import { NotifyService } from './notify.service';
@@ -25,6 +26,8 @@ export const LATE_GRACE_MIN = 10;
 export const LATE_CREDIT_PAISE = 2000;
 export const OVERFLOW_WAITING = 6;
 export const LAST_BITE_SHELF_MIN = 60;
+/** A batch this full gets an extra one behind it, this many minutes later. */
+export const EXTRA_AT = 0.8, EXTRA_AFTER_MIN = 25;
 
 /**
  * The timetable. Each step is idempotent and driven only by timestamps already stored on
@@ -72,6 +75,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnApplicationSh
       opened: await this.openRuns(),
       expired: await this.expireUnpaid(),
       overflow: await this.overflow(),
+      extra: await this.extraBatches(),
       locked: await this.lockDueRuns(),
       // Batched pickup jobs on Swiggy's fleet, asked for once each run locks.
       dispatched: await this.dispatch.tick(),
@@ -98,14 +102,17 @@ export class SchedulerService implements OnApplicationBootstrap, OnApplicationSh
       for (const s of schedules) {
         if (!s.daysOfWeek.includes(isoWeekday(date))) continue;
         if (s.examOnly && !(await this.catalog.isExamDay(this.db, s.campusId, date))) continue;
+        // The college's menu decides how many batches a night needs.
+        if (s.kind === 'menu' && (await this.dinnerFactor(s.campusId, date)) < REPLACE_AT) continue;
         const readyAt = istAt(date, s.readyTime, s.readyDayOffset);
         const lockAt = addMin(readyAt, -s.lockOffsetMin);
         const row = await this.db.transaction(async (tx) => {
           const [run] = await tx.insert(runs).values({
             campusId: s.campusId, scheduleId: s.id, name: s.name, lane: s.lane, serviceDate: date,
-            opensAt: addMin(readyAt, -s.openOffsetMin), lockAt, packBy: addMin(readyAt, -25), readyAt,
+            // A bike needs the bags 25 minutes early. Inside the college they only cross a counter.
+            opensAt: addMin(readyAt, -s.openOffsetMin), lockAt, packBy: addMin(readyAt, s.lane === 'L1' ? -2 : -25), readyAt,
             windowEndAt: addMin(readyAt, s.windowMin), lastBiteAt: addMin(readyAt, Math.max(30, s.windowMin + 20)),
-            capacity: s.capacity, slotMinutes: s.slotMinutes, slotCap: s.slotCap, womenOnly: s.womenOnly, forecastOrders: await this.forecast(tx, s, date),
+            capacity: s.capacity, slotMinutes: s.slotMinutes, slotCap: s.slotCap, womenOnly: s.womenOnly, kind: s.kind, forecastOrders: await this.forecast(tx, s, date),
           }).onConflictDoNothing().returning();
           if (!run) return null;
           const items = await tx.select().from(scheduleMenuItems).where(eq(scheduleMenuItems.scheduleId, s.id));
@@ -120,9 +127,14 @@ export class SchedulerService implements OnApplicationBootstrap, OnApplicationSh
     return created;
   }
 
+  private async dinnerFactor(campusId: string, date: string) {
+    const [m] = await this.db.select({ f: messMenuDays.menuFactor }).from(messMenuDays).where(and(eq(messMenuDays.campusId, campusId), eq(messMenuDays.menuDate, date), eq(messMenuDays.meal, 'dinner')));
+    return Number(m?.f ?? 1);
+  }
+
   /** The night's last L2 run (not the women's run) gets the overflow rule (SYS-022). */
   private async markLastOfNight(date: string) {
-    const list = await this.db.select().from(runs).where(and(eq(runs.serviceDate, date), eq(runs.lane, 'L2'), eq(runs.womenOnly, false), ne(runs.status, 'cancelled')));
+    const list = await this.db.select().from(runs).where(and(eq(runs.serviceDate, date), eq(runs.lane, 'L2'), eq(runs.womenOnly, false), ne(runs.kind, 'group'), ne(runs.status, 'cancelled')));
     const byCampus = new Map<string, typeof list>();
     list.forEach((r) => byCampus.set(r.campusId, [...(byCampus.get(r.campusId) ?? []), r]));
     for (const rs of byCampus.values()) {
@@ -261,6 +273,93 @@ export class SchedulerService implements OnApplicationBootstrap, OnApplicationSh
     return added;
   }
 
+  /**
+   * More batches when more people order: a hostel batch that is 80% full gets another one behind it,
+   * with the same menu, unless a later batch that night still has room.
+   */
+  async extraBatches(): Promise<number> {
+    const now = this.clock.now();
+    const open = await this.db.select().from(runs).where(and(eq(runs.lane, 'L2'), eq(runs.status, 'open'), eq(runs.womenOnly, false), ne(runs.kind, 'group'), sql`${runs.lockAt} > ${now.toISOString()}::timestamptz`)).orderBy(asc(runs.readyAt));
+    let added = 0;
+    for (const run of open) {
+      const full = async (r: typeof run) => (await this.catalog.placesTaken(this.db, r.id)) >= r.capacity * EXTRA_AT;
+      if (!(await full(run))) continue;
+      const later = await this.db.select().from(runs).where(and(eq(runs.campusId, run.campusId), eq(runs.serviceDate, run.serviceDate), eq(runs.lane, 'L2'), eq(runs.womenOnly, false), ne(runs.kind, 'group'),
+        inArray(runs.status, ['scheduled', 'open']), sql`${runs.readyAt} > ${run.readyAt.toISOString()}::timestamptz`, sql`${runs.readyAt} <= ${addMin(run.readyAt, 60).toISOString()}::timestamptz`));
+      let room = false;
+      for (const r of later) if (!(await full(r))) room = true;
+      if (room || later.some((r) => r.parentRunId === run.id)) continue;
+      await this.db.transaction(async (tx) => {
+        const t = (d: Date) => addMin(d, EXTRA_AFTER_MIN);
+        const [extra] = await tx.insert(runs).values({
+          campusId: run.campusId, name: 'Extra batch', lane: 'L2', kind: 'extra', parentRunId: run.id, serviceDate: run.serviceDate,
+          opensAt: now, lockAt: t(run.lockAt), packBy: t(run.packBy), readyAt: t(run.readyAt), windowEndAt: t(run.windowEndAt), lastBiteAt: t(run.lastBiteAt), capacity: run.capacity, status: 'open',
+        }).returning();
+        const menu = await tx.select().from(runMenuItems).where(eq(runMenuItems.runId, run.id));
+        if (menu.length) await tx.insert(runMenuItems).values(menu.map((m) => ({ ...m, runId: extra.id })));
+      });
+      await this.markLastOfNight(run.serviceDate);
+      added++;
+    }
+    return added;
+  }
+
+  // ---------- A group's own bike ----------
+
+  private async ownGroup(tx: Tx, userId: string, code: string) {
+    const link = await tx.query.shareLinks.findFirst({ where: eq(shareLinks.code, code.toUpperCase()) });
+    if (!link || link.hostUserId !== userId) throw notFound('Group link');
+    const run = (await tx.query.runs.findFirst({ where: eq(runs.id, link.runId) }))!;
+    if (run.kind !== 'group') throw conflict('shared_batch', 'This group rides with the hostel batch already');
+    if (run.status !== 'open') throw conflict('run_closed', 'This bike has already been sent');
+    return { link, run };
+  }
+  private async paidBags(tx: Tx, runId: string) {
+    const [r] = await tx.select({ n: sql<number>`count(*)::int` }).from(orders).where(and(eq(orders.runId, runId), eq(orders.status, 'open')));
+    return r.n;
+  }
+
+  /** Enough of them have paid: the list goes to the kitchen now, without waiting for anyone else. */
+  async sendGroup(userId: string, code: string) {
+    const { run } = await this.ownGroup(this.db, userId, code), bags = await this.paidBags(this.db, run.id);
+    if (bags < OWN_BIKE_MIN) throw conflict('group_small', `${OWN_BIKE_MIN - bags} more for your own bike`);
+    await this.lockRun(run.id);
+    await this.dispatch.requestJobs(50);
+    return { runId: run.id, bags, bikes: planVehicles(bags).length, readyAt: run.readyAt };
+  }
+
+  async mergeGroup(userId: string, code: string) {
+    return this.db.transaction(async (tx) => {
+      const { run } = await this.ownGroup(tx, userId, code);
+      if (!(await this.joinParent(tx, run))) throw conflict('run_full', 'The hostel batch has no room for this group');
+      return { runId: run.parentRunId!, readyAt: (await tx.query.runs.findFirst({ where: eq(runs.id, run.parentRunId!) }))!.readyAt };
+    });
+  }
+
+  /** Moves a group's bags from their own bike to the shared batch they came from. False when that batch cannot take them. */
+  private async joinParent(tx: Tx, run: typeof runs.$inferSelect): Promise<boolean> {
+    const now = this.clock.now();
+    if (!run.parentRunId) return false;
+    const [to] = await tx.select().from(runs).where(eq(runs.id, run.parentRunId)).for('update');
+    if (!to || to.status !== 'open' || now >= to.lockAt) return false;
+    const riding = await tx.select({ o: orders, pointId: deliveryBatches.handoverPointId }).from(orders).innerJoin(deliveryBatches, eq(deliveryBatches.id, orders.batchId))
+      .where(and(eq(orders.runId, run.id), inArray(orders.status, ['pending_payment', 'open'])));
+    if ((await this.catalog.placesTaken(tx, to.id)) + riding.length > to.capacity) return false;
+    const bkAt = async (batchId: string, kitchenId: string) => (await tx.insert(batchKitchens).values({ batchId, kitchenId })
+      .onConflictDoUpdate({ target: [batchKitchens.batchId, batchKitchens.kitchenId], set: { kitchenId } }).returning())[0].id;
+    for (const { o, pointId } of riding) {
+      const [batch] = await tx.insert(deliveryBatches).values({ runId: to.id, handoverPointId: pointId })
+        .onConflictDoUpdate({ target: [deliveryBatches.runId, deliveryBatches.handoverPointId], set: { runId: to.id } }).returning();
+      const packs = await tx.select({ id: packages.id, kitchenId: batchKitchens.kitchenId }).from(packages).innerJoin(batchKitchens, eq(batchKitchens.id, packages.batchKitchenId)).where(eq(packages.orderId, o.id));
+      for (const p of packs) await tx.update(packages).set({ batchKitchenId: await bkAt(batch.id, p.kitchenId) }).where(eq(packages.id, p.id));
+      await tx.update(orders).set({ runId: to.id, batchId: batch.id, batchKitchenId: await bkAt(batch.id, o.kitchenId) }).where(eq(orders.id, o.id));
+    }
+    await tx.update(shareLinks).set({ runId: to.id }).where(eq(shareLinks.runId, run.id));
+    await tx.update(runs).set({ status: 'cancelled' }).where(eq(runs.id, run.id));
+    await this.notify.enqueue(tx, riding.filter((r) => r.o.status === 'open').map(({ o }) => ({ userId: o.userId, orderId: o.id, runId: to.id, kind: 'general' as const, body: `Your group now rides the hostel batch: bag ${o.bagCode}, ready ${istClock(to.readyAt)}.` })));
+    return true;
+  }
+
   // ---------- 5. Lock at T-75: run sheets, Swiggy pickup jobs, host perk ----------
 
   async lockDueRuns(): Promise<number> {
@@ -275,6 +374,8 @@ export class SchedulerService implements OnApplicationBootstrap, OnApplicationSh
     await this.db.transaction(async (tx) => {
       const run = (await tx.query.runs.findFirst({ where: eq(runs.id, runId) }))!;
       if (run.status !== 'open') return;
+      // Too few for a bike of their own: they ride with the hostel's batch, as the host was told they would.
+      if (run.kind === 'group' && (await this.paidBags(tx, run.id)) < OWN_BIKE_MIN && (await this.joinParent(tx, run))) return;
       // Unpaid orders lose their place at the cut-off.
       const unpaid = await tx.update(orders).set({ status: 'expired' }).where(and(eq(orders.runId, run.id), eq(orders.status, 'pending_payment'))).returning({ id: orders.id });
       if (unpaid.length) await tx.delete(creditEntries).where(and(inArray(creditEntries.orderId, unpaid.map((u) => u.id)), eq(creditEntries.reason, 'redeemed')));

@@ -13,11 +13,13 @@ export const ORDERING_GUIDE = `# How Huddle ordering works
 
 ## Runs and lanes
 A **run** is one delivery slot on a campus with a fixed **order-by** time (the cut-off), a **ready** time and a short collection window.
-- **L1** canteen express shelf: canteen food, collect at the shelf in your **pickup slot** (5 minutes; each slot is capped so pre-orders never jam the counter).
+- **L1** inside the college: the canteen and the stalls and bakery on campus. No rider; collect at that counter in your **pickup slot** (5 minutes; each slot is capped so pre-orders never jam the counter).
 - **L2** hostel desks: food from a kitchen within a 12-minute ride. Each order is sealed by the restaurant and brought by a **Swiggy delivery partner** in their usual insulated bag to the hostel's security or warden desk. Night runs carry hot and ambient food only; chilled drinks come from Instamart on the same run.
 - **L3** restaurant counter: pre-order, walk in, eat. Tell the kitchen "leaving now" from the app.
 
-Typical Kaveri runs: 10:30 tea break (L1), 12:45 lunch break (L1), 8:15 PM women's hostel (L2), 10:15 PM night run (L2), 12:15 AM exam run (exam weeks).
+Typical Kaveri runs: 10:30 tea break, 12:45 lunch break and 7:30 PM evening (L1); 8:15 PM women's hostel, 8:30 PM dinner run and 10:15 PM night run (L2); 12:15 AM exam run (exam weeks).
+
+Hostel batches: the times above are fixed. Nights when students skip the college dinner get one more (9:20 PM). When a batch is 80% full and no later one has room, another opens 25 minutes behind it. A group of eight or more can have a bike of its own, sooner, from the app; a smaller one rides with the hostel's batch.
 
 ## Paying and cancelling
 - You pay only for your own food and your own fee, over UPI, **in the Swiggy app**. An unpaid order holds its place for 10 minutes.

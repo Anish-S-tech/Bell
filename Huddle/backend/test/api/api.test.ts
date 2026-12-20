@@ -25,7 +25,7 @@ beforeAll(async () => {
   S.pdkKitchen = await login('9000120006');
   S.student = await newStudent(w, 'Matrix Student');
   // Kitchen staff are seeded in order (seed/data.ts): 13 Bowl Theory, 14 Madras Wraps, 15 Kulfi.
-  const KITCHEN_PHONE: Record<string, string> = { 'Bowl Theory Kitchen': '9000110013', 'Madras Wraps & Rolls': '9000110014', 'Kulfi & Shakes Corner': '9000110015' };
+  const KITCHEN_PHONE: Record<string, string> = { 'Bowl Theory Kitchen': '9000110013', 'Madras Wraps & Rolls': '9000110014', 'Kulfi & Shakes Corner': '9000110015', 'Kumaran Biryani Point': '9000110017', 'Sri Annamalai Tiffins': '9000110020', 'Velachery Street Kitchen': '9000110021' };
   const dishKitchen = w.dishName ? w.item(w.dishName).kitchenName : undefined;
   S.dishKitchen = dishKitchen && KITCHEN_PHONE[dishKitchen] ? await login(KITCHEN_PHONE[dishKitchen]) : undefined;
   S.chnKitchenFor = () => {

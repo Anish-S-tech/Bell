@@ -112,7 +112,7 @@ On http://localhost:5173 (development only), click any **demo account**. The dem
 |---|---|
 | Student (Chennai) | 9000010001 to 9000010087 |
 | Ops admin (every role, all partner tools) | 9000099999 |
-| Kitchen staff | 9000110011 to 9000110017 |
+| Kitchen staff | 9000110011 to 9000110021 |
 | Rider | 9000110003 to 9000110006 |
 | Hostel desk attendant | 9000110007 to 9000110010 |
 | Campus lead / Dean | 9000110001 / 9000110002 |
@@ -136,7 +136,7 @@ Partner accounts get a **Partner** section with kitchen run sheets, rider trips,
 - **Ordering rules students see:** each run has a fixed "order by" time; students can cancel for a full refund until then. Kitchens switch a dish to "Sold out" per run (Partner → Kitchen), and dishes from a kitchen that is closed when the run cooks are greyed out. Only the owner collects a bag, or a friend with the owner's one-time delegate code; being in the same group is not enough.
 - **Arrival:** the order page shows the batch (counts only), when the bag can be collected, and refreshes itself; "On the way" and "Ready" appear in the app (and as a browser notification if the student allows it). WhatsApp and push sending are still not connected.
 - **After pulling the Swiggy integration,** run `npm run db:migrate` in `backend/`: migration 0009 adds `users.swiggy_user_id` and the `order_platform_sync` table. Existing accounts are linked to a Swiggy account the first time Swiggy hands over a session for the same phone, so their orders and credits are kept.
-- **After pulling these changes,** run `npm run db:migrate` in `backend/` (or `db:reset` and reseed) before starting the API. Migration 0012 adds `menu_items.mrp_paise` and `campuses.vending_items` for the plate rule and batch prices. Migrations 0003 and 0004 add `campuses.email_domains`, the user's verified email and dates, the `email_codes` and `join_code_failures` tables, make `users.type` optional and remove `users.women_only_access`. An existing database has no email domains, so its colleges keep joining by college code until ops sets domains. Real email sending is not connected: outside development, asking for an email code answers `email_unavailable`.
+- **After pulling these changes,** run `npm run db:migrate` in `backend/` (or `db:reset` and reseed) before starting the API. Migration 0013 adds the batch kind (fixed, menu, extra, group) and its parent run. Migration 0012 adds `menu_items.mrp_paise` and `campuses.vending_items` for the plate rule and batch prices. Migrations 0003 and 0004 add `campuses.email_domains`, the user's verified email and dates, the `email_codes` and `join_code_failures` tables, make `users.type` optional and remove `users.women_only_access`. An existing database has no email domains, so its colleges keep joining by college code until ops sets domains. Real email sending is not connected: outside development, asking for an email code answers `email_unavailable`.
 
 ---
 

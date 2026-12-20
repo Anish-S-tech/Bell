@@ -4,7 +4,7 @@
  * would; there is nothing it can do that a hand cannot.
  */
 import { $, api, arch, at, DEMO, hide, plus, reveal, screen, toast, wait } from './core';
-import { active, connect, kitchen, late } from './crew';
+import { active, connect, kitchen, late, showNight } from './crew';
 import { rider } from './rider';
 import { forget } from './ask';
 import { disconnect } from './mcp';
@@ -54,7 +54,10 @@ async function sync() {
     try {
       const s = await api<Live>(`${DEMO}/orders/${id}`);
       if (S.orders[l] !== id) return;
+      // A small group joined the hostel's bike: its times are that bike's now.
+      const joined = live[l] && live[l]!.runId !== s.runId && s.status === 'open';
       live[l] = s;
+      if (joined) { await loadLane(l, s.runId); if (lanes[l].tt) S.times[l] = lanes[l].tt!; S.own = null; save(); }
       if (s.status !== was) moved(l, was, s.status);
     } catch { /* keep the last known state */ }
   }));
@@ -101,9 +104,10 @@ function next(): string | (() => unknown) | null {
       if (x === 'L2' && star && !cartLines().some((y) => y.m.kitchenType === 'instamart')) return `.plus[data-id="${star.id}"]`;
       return '.cartbar';
     }
-    case 'cart': return cart.lane === 'L2' && !cart.now && q('[data-act="invite"]') || (cart.code && friendsLeft() ? '.grp' : '[data-act="pay"],[data-act="pay-now"]');
-    case 'group': return joining ? null : friendsLeft() ? '[data-act="share"]' : '[data-go="cart"]';
+    case 'cart': return cart.lane === 'L2' && !cart.now && (!cart.code || friendsLeft()) && q('.grp') || '[data-act="pay"],[data-act="pay-now"]';
+    case 'group': return joining ? null : q('[data-act="invite"][data-own="0"]') ?? friendsLeft() ? '[data-act="share"]' : '[data-go="cart"]';
     case 'track': {
+      if (st === 'open' && S.own) return q('[data-act="send-own"]') ?? q('[data-act="merge"]');
       if (st === 'open') return l === 'L3' ? '[data-act="leave"]' : '[data-act="ff"]';
       if (st === 'locked') return () => go('kitchen');
       if (st === 'packed' || st === 'in_transit') return () => go('rider');
@@ -136,6 +140,12 @@ const startLane = (l: Lane) => { S.lane = l; save(); go(active(l) ? `track/${S.o
 
 // ---------- everything the plan promised, each one tap away ----------
 const dinner = async () => { if (sidesOnly('L2')) { S.night = 0; save(); clearCart(); await loadLane('L2', null); } };
+/** A group with its own bike, up to the point where the host pays. */
+async function ownBike() {
+  await withCart('L2'); await wait(900);
+  if (cart.code) { cart.code = null; await loadLane('L2', null); }
+  go('group'); await wait(500); await tap('[data-act="invite"][data-own="1"]');
+}
 const orderNow = async (l: Lane, until: string[] = ['open']) => {
   S.lane = l;
   if (!active(l) || ![...until, 'open'].includes(live[l]!.status)) { toast('Placing a real order to show this…'); await quickOrder(l); }
@@ -153,14 +163,17 @@ const track = (l: Lane) => go(`track/${S.orders[l]}`);
 const PLAN: [string, string, string, () => unknown][] = [
   ['trigger', 'The message', 'One push, when dinner is on their mind', () => startFresh('L2')],
   ['plate', 'Follows the college menu', 'Biryani night: only what goes with it', () => night(7)],
+  ['batches', 'Upma Thursday: one more bike', 'The college menu decides how many', async () => { await night(4); }],
+  ['extra', 'A busy night', 'A bike fills up, another one opens', async () => { await dinner(); go('college'); showNight(); }],
   ['L2', 'Biryani + energy drink', 'Two counters, one order, one bike', async () => { await dinner(); S.lane = 'L2'; go('lane/L2'); }],
   ['packs', 'Instamart on the run', 'Energy drink ₹89, not ₹100', async () => { S.lane = 'L2'; clearCart(); go('lane/L2'); await wait(400); const m = extras('L2').find((x) => /energy/i.test(x.name)); if (m) await tap(`.plus[data-id="${m.id}"]`); await wait(300); go('cart'); }],
-  ['L1', 'Canteen pickup', 'Skip the queue at the break', () => { S.lane = 'L1'; go('lane/L1'); }],
+  ['L1', 'Inside college', 'Canteen, tiffin stall, bakery. No queue', () => { S.lane = 'L1'; go('lane/L1'); }],
   ['slots', 'Five-minute slots', 'A limit on each, so it never jams', () => withCart('L1')],
   ['L3', 'Walk in to a restaurant', 'No rider, no fee', () => { S.lane = 'L3'; go('lane/L3'); }],
   ['leave', '"I\'m leaving"', 'Food finishes as you arrive', async () => { await orderNow('L3'); track('L3'); }],
   ['now', 'Order now, unchanged', 'Both prices, side by side', () => withCart('L2')],
-  ['group', 'Order with your floor', 'Five in, host fee ₹0', () => withCart('L2')],
+  ['group', 'Share the hostel bike', 'Five friends in, host fee ₹0', async () => { await withCart('L2'); await wait(700); go('group'); }],
+  ['own', 'A bike of our own', 'Eight friends, or ride with the hostel', ownBike],
   ['sheet', 'One list for the kitchen', 'Cook, seal, hand over', async () => { await orderNow('L2', ['locked']); go('kitchen'); }],
   ['late', 'A kitchen runs late', 'Everyone told, ₹20 each', async () => { await orderNow('L2', ['locked']); go('kitchen'); await wait(700); await late(); }],
   ['bike', 'One bike, many orders', 'Accept, scan, ride, photo', async () => { await orderNow('L2', ['locked']); go('rider'); }],
@@ -171,6 +184,7 @@ const PLAN: [string, string, string, () => unknown][] = [
   ['ledger', 'The monthly record', 'On time, food age, payouts', () => go('college')],
   ['ask', 'Ask, over MCP', 'Say it, confirm it, pay', () => go('ask')],
   ['connect', 'Connect an AI assistant', 'OAuth sign-in, asks before ordering', () => go('ai')],
+  ['profile', 'Your name, your desk', 'Edit it any time', () => go('profile')],
   ['savings', 'What it saved', 'Against on-demand fees', () => go('account')],
 ];
 function startFresh(l: Lane) { S.lane = l; save(); go(`lock/${l}`); }
@@ -179,7 +193,7 @@ function startFresh(l: Lane) { S.lane = l; save(); go(`lock/${l}`); }
 const set = (id: string, html: string) => { const el = $(id); if (el.dataset.was !== html) { el.innerHTML = html; el.dataset.was = html; } };
 /** The time on the phone: where the order in view is in its run, on that run's own timetable. */
 function clock() {
-  const [name, arg] = page.split('/'), shopping = ['lock', 'lane'].includes(name), l = (shopping && arg ? arg : name === 'rider' ? 'L2' : S.lane) as Lane;
+  const [name, arg] = page.split('/'), shopping = ['lock', 'lane', 'cart', 'group'].includes(name), l = (shopping && arg ? arg : name === 'rider' ? 'L2' : S.lane) as Lane;
   const tt = (shopping ? null : S.orders[l] && S.times[l]) || lanes[l].tt, st = shopping ? undefined : live[l]?.status;
   if (!tt) return '9:41';
   const start = phoneNow(l, tt)!;
