@@ -30,6 +30,7 @@ export function go(p: string, replace = false, move?: Move) {
   if (p !== page) {
     // "Add more" from the cart returns to the menu it came from: that is going back, not deeper.
     const returns = !replace && trail[trail.length - 1] === p && !TABS.includes(kind(p));
+    if (kind(page) === 'lane' && kind(p) === 'lane') side = Math.sign(WAYS.indexOf(p) - WAYS.indexOf(page)) * 28;
     places.set(page, screen.querySelector('.body')?.scrollTop ?? 0);
     entering = move ?? (returns ? 'back' : moveTo(p));
     // The kitchen, the rider and the others are other people: the student's Back never leads to them.
@@ -61,13 +62,16 @@ function ghost(el: Element, c: string) {
 /** Closes a sheet or a scanner the way it came. */
 export function dismiss(el: Element) { if (el.parentElement === screen) ghost(el, 'over out'); else el.remove(); }
 let movingT = 0;
+/** Inside college is on the left, outside on the right: the menu comes in from the side that was tapped. */
+let side = 0;
+const WAYS = ['lane/L1', 'lane/L2', 'lane/L3'];
 /** A new screen moves in; a repaint of the same one changes only what is different. */
 export function paint(html: string) {
   const t = document.createElement('template'); t.innerHTML = html.trim();
   const next = t.content.firstElementChild!, old = screen.querySelector(':scope > .scr'), how = entering;
   if (old && (!how || how === 'same-kind')) {
     patch(old, next);
-    if (how) { const b = old.querySelector('.body'); b?.scrollTo({ top: 0, behavior: 'instant' }); if (b) nudgeIn(b, { opacity: 0 }, 200); }
+    if (how) { const b = old.querySelector('.body'); b?.scrollTo({ top: 0, behavior: 'instant' }); if (b) nudgeIn(b, side ? { transform: `translateX(${side}px)`, opacity: .4 } : { opacity: 0 }, side ? 260 : 200); side = 0; }
   } else {
     document.querySelectorAll('.ghost:not(.out)').forEach((g) => g.remove());
     if (old && how) {
