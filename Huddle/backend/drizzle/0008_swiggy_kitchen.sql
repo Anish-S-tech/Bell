@@ -1,0 +1,1 @@
+ALTER TABLE "kitchens" ADD COLUMN "swiggy_restaurant_id" text;

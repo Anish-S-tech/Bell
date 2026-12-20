@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "women_only_access" boolean DEFAULT false NOT NULL;
