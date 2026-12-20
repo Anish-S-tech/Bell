@@ -11,7 +11,7 @@ import { checkout, type Payment } from './pay';
 import { patchInner } from './patch';
 import { act, back, boneBill, boneRows, dismiss, go, onLeave, page, paint, render, route, spinner, ui } from './shell';
 import {
-  ADDRESS, add, cart, cartCount, cartLines, clash, clearCart, type Combo, combos, compared, current, day, desk, dishes, ENDED, extras, LANES, lanes, inMin, lead, live, loadLane, lockTime, me,
+  ADDRESS, add, cart, cartCount, cartLines, clash, clearCart, type Combo, combos, compared, current, day, desk, dishes, ENDED, byOrders, extras, myTimes, orderedBy, loadTaste, LANES, lanes, inMin, lead, live, loadLane, lockTime, me,
   type Batch, type MenuItem, nonVeg, onRun, onSwiggy, orderBody, pointFor, phoneNow, placeOf, readyTime, restoreCart, loadMe, S, save, saveCart, seen, sidesOnly, statusLine, WAY, when,
 } from './store';
 import { fillSwiggyCart, instamartNow, payRegular, searchProducts, swiggyList } from './swiggy';
@@ -91,11 +91,12 @@ act('veg', () => { ui.vegOnly = !ui.vegOnly; toast(ui.vegOnly ? 'Showing veg onl
 // ---------- Huddle: one page, laid out like any Swiggy restaurant. The hostel first; two more places beside it ----------
 let bites: { id: string; pricePaise: number; items: string[] }[] = [];
 /** The one kitchen being looked at on each way, when the student picked one. */
-const only: Partial<Record<Lane, string>> = {};
+/** Which side a screen belongs to: lane/L2, or menu/L2/<restaurant>. */
+const laneIn = () => (/^(lane|menu)\//.test(page) ? page.split('/')[1] as Lane : null);
 /** Inside the college or outside it, said the same way everywhere: blue is inside, orange is outside. */
 const badge = (kitchenId: string) => { const p = placeOf(kitchenId); return !p || p.type === 'instamart' ? '' : `<span class="io-b ${p.inside ? 'in' : ''}">${p.inside ? 'INSIDE' : 'OUTSIDE'}</span>`; };
 const whereIs = (kitchenId: string) => { const p = placeOf(kitchenId); return !p ? '' : p.inside ? p.block ?? 'On campus' : p.km ? `${p.km} km away` : 'Near the gate'; };
-const WHY: Record<Batch['kind'], string> = { fixed: 'Fixed time', menu: 'Added tonight', extra: 'Extra bike', group: 'Only your group' };
+const WHY: Record<Batch['kind'], string> = { fixed: 'Every night', menu: 'Added tonight', extra: 'Extra bike', group: 'Only your group' };
 /** The day's departures. Tap one to ride on it. */
 function times(l: Lane) {
   const bs = lanes[l].batches, on = lanes[l].run?.id; if (l === 'L3' || bs.length < 2 && l !== 'L2') return '';
@@ -107,7 +108,6 @@ act('batch', async (el) => {
   try { await loadLane(l, id); seen('batches'); } catch (e) { toast((e as Error).message); }
   render();
 });
-act('place', (el) => { const l = page.slice(5) as Lane; only[l] = only[l] === el.dataset.id ? undefined : el.dataset.id; render(); });
 const prices = new Map<string, Quote>(); // what each pair costs, delivered
 const comboBody = (c: Combo) => ({ runId: lanes[c.lane].run!.id, handoverPointId: pointFor(c.lane, c.items[0].kitchenId)?.id, items: c.items.map((m) => ({ menuItemId: m.id, quantity: 1 })), useCredits: true });
 const priceOf = async (c: Combo) => { const q = await onRun(c.lane, () => api<Quote>('/orders/quote', 'POST', comboBody(c))); prices.set(c.key, q); return q; };
@@ -123,22 +123,23 @@ function warm() {
 async function priceCombos(l: Lane) {
   const todo = combos(l).filter((c) => !prices.has(c.key)); if (!todo.length) return;
   await Promise.allSettled(todo.map(priceOf));
-  if (page === `lane/${l}`) render();
+  if (page.startsWith(`menu/${l}/`)) render();
 }
-function together(l: Lane) {
-  const list = combos(l).filter((c) => !ui.vegOnly || !c.items.some((m) => nonVeg(m.name))).slice(0, 2); if (!list.length) return '';
+/** What goes together from this restaurant, in one tap. */
+function together(l: Lane, k: string) {
+  const list = combos(l).filter((c) => c.items[0].kitchenId === k).filter((c) => !ui.vegOnly || !c.items.some((m) => nonVeg(m.name))).slice(0, 1); if (!list.length) return '';
   const name = (c: Combo) => c.items.map((m) => esc(m.name)).join(' + ');
-  return `<h2 class="pick-h">${l === 'L3' ? 'Hot when you walk in' : 'Together, in one tap'}</h2><div class="combos">${list.map((c) => {
+  return `<div class="combos">${list.map((c) => {
     const q = prices.get(c.key);
     return `<div class="combo" data-k="${c.items.map((m) => m.id).join()}"><span class="cb-i">${c.items.map((m) => `<img src="${pic(m.name, m.category)}" alt=""/>`).join('<i>+</i>')}</span><span class="cb-t"><b>${name(c)}</b><small>${rupees(c.pricePaise)}${q?.feePaise ? ` + ${rupees(q.feePaise)} ${l === 'L2' ? 'delivery' : 'fee'}` : ''}</small></span><button class="go sm" data-act="combo" data-key="${c.key}" aria-label="Order ${name(c)}">Order</button></div>`;
   }).join('')}</div>`;
 }
 /** One tap: the pair, its price and the payment. The cart is left as it was. */
 act('combo', async (el) => {
-  const l = page.slice(5) as Lane, c = combos(l).find((x) => x.key === el.dataset.key); if (!c || el.classList.contains('busy')) return;
+  const l = laneIn()!, c = combos(l).find((x) => x.key === el.dataset.key); if (!c || el.classList.contains('busy')) return;
   let q = prices.get(c.key);
   if (!q) { el.classList.add('busy'); try { q = await priceOf(c); } catch (e) { toast((e as Error).message); return; } finally { el.classList.remove('busy'); } }
-  if (page !== `lane/${l}`) return;
+  if (laneIn() !== l) return;
   payFor(l, q, () => comboBody(c), c.items[0].kitchenId, null, () => undefined, `<div class="pay-bag">${c.items.map((m) => `<span><img src="${pic(m.name, m.category)}" alt=""/><b>${esc(m.name)}</b><em>${rupees(m.pricePaise)}</em></span>`).join('')}${q.feePaise ? `<span><i>${l === 'L2' ? I.bike : WAY[l].icon}</i><b>${l === 'L2' ? 'One bike, shared' : 'No queue'}</b><em>${rupees(q.feePaise)}</em></span>` : ''}${q.creditUsedPaise ? `<span class="okc"><i></i><b>Your credit</b><em>−${rupees(q.creditUsedPaise)}</em></span>` : ''}</div>`);
 });
 async function loadBites() {
@@ -154,42 +155,64 @@ act('bite', (el) => {
   }), 'The bag is yours. Nothing wasted.');
 });
 
+const okVeg = (m: MenuItem) => !ui.vegOnly || !nonVeg(m.name);
+const inCart = (m: MenuItem, l: Lane) => (cart.lane === l ? cart.lines[m.id] ?? 0 : 0);
+const vegSw = () => `<button class="veg ${ui.vegOnly ? 'on' : ''}" data-act="veg" aria-pressed="${ui.vegOnly}"><b>VEG</b><i></i></button>`;
+/** The student's own usuals from any restaurant on this run; the college's, until there are enough. */
+function forYou(l: Lane) {
+  const all = [...dishes(l), ...extras(l)].filter(okVeg), mine = all.filter((m) => myTimes(m.id)).sort((a, b) => myTimes(b.id) - myTimes(a.id) || byOrders(a, b)).slice(0, 6);
+  const list = [...mine, ...all.filter((m) => !mine.includes(m) && orderedBy(m.id)).sort(byOrders)].slice(0, Math.max(4, mine.length)); if (!list.length) return '';
+  return `<h2 class="pick-h">${mine.length ? 'Your favourites' : 'Most ordered in your college'}</h2><div class="fav">${list.map((m) => { const n = myTimes(m.id); return `<div class="fv" data-k="f${m.id}"><img src="${pic(m.name, m.category)}" alt=""/><span><b>${esc(m.name)}</b><em class="${n ? 'me' : ''}">${n ? `♥ ${n} time${n > 1 ? 's' : ''}` : `${orderedBy(m.id)} orders`}</em>${step(m.id, inCart(m, l), true, l)}</span></div>`; }).join('')}</div>`;
+}
+/** One restaurant: what most people order from it, then everything else. */
+route('menu', (id) => {
+  const [l, k] = id.split('/') as [Lane, string], i = lanes[l], all = [...dishes(l), ...extras(l)].filter((m) => m.kitchenId === k);
+  // It may not be cooking for another night's run.
+  if (!i?.run || !i.tt || !all.length) { go(`lane/${l}`, true, 'back'); return; }
+  if (sidesOnly(l)) seen('plate');
+  const store = all[0].kitchenType === 'instamart', inside = !!placeOf(k)?.inside, list = all.filter(okVeg).sort(byOrders), top = store ? [] : list.filter((m) => orderedBy(m.id)).slice(0, 3), rest = list.filter((m) => !top.includes(m));
+  const now = (m: MenuItem) => (l === 'L2' ? onSwiggy(m.id)?.pricePaise ?? 0 : 0);
+  const row = (m: MenuItem, rank = 0) => `<div class="dish" data-k="${m.id}" data-act="dish" data-id="${m.id}"><div class="d-l">${veg(m)}${myTimes(m.id) ? `<span class="best me">♥ You, ${myTimes(m.id)} time${myTimes(m.id) > 1 ? 's' : ''}</span>` : rank ? `<span class="best">#${rank} · ${orderedBy(m.id)} orders</span>` : ''}<b>${esc(m.name)}</b><span class="d-p">${rupees(m.pricePaise)}</span>${now(m) > m.pricePaise ? `<small>${rupees(now(m))} if ordered now</small>` : ''}</div><div class="d-r"><img src="${pic(m.name, m.category)}" alt=""/>${step(m.id, inCart(m, l))}</div></div>`;
+  // Biggest saving on the printed price first.
+  const saves = (m: MenuItem) => (m.mrpPaise ?? m.pricePaise) - m.pricePaise;
+  const packs = [...extras(l)].filter(okVeg).sort((a, b) => saves(b) - saves(a)).map((m) => `<div class="pc" data-k="${m.id}"><span class="pc-i"><img src="${pic(m.name, m.category)}" alt=""/>${inCart(m, l) ? step(m.id, inCart(m, l), true) : `<button class="plus" data-act="inc" data-id="${m.id}" aria-label="Add ${esc(m.name)}">+</button>`}</span><b>${rupees(m.pricePaise)}${saves(m) ? ` <s>${rupees(m.mrpPaise!)}</s>` : ''}</b><span>${esc(m.name)}</span></div>`).join('');
+  const shelf = packs && `<h3 class="sec">${store ? 'Drinks and snacks' : 'Add from Instamart'} <small>${store ? 'batch price' : 'same bag'}</small></h3><div class="shelf ${store ? 'grid' : ''}">${packs}</div>`;
+  const hand = l === 'L2' ? `At your hostel ${readyTime(l)}` : l === 'L1' ? `Ready ${readyTime(l)}` : `Eat there from ${readyTime(l)}`;
+  paint(`
+    <div class="scr lane menu"><div class="topbar"><button data-back aria-label="Back">${I.back}</button><span class="tb-t"><b>${store ? 'Instamart' : esc(all[0].kitchenName)}</b><small>${store ? '' : `${badge(k)} ${esc(whereIs(k))} · `}${esc(hand)}</small></span>${vegSw()}</div><div class="body ${inside ? 'in' : ''}">
+      ${store ? shelf : `${together(l, k)}${top.length ? `<h3 class="sec">Most ordered here</h3>${top.map((m, n) => row(m, n + 1)).join('')}` : ''}${shelf}${rest.length ? `<h3 class="sec">${top.length ? 'More from here' : 'Menu'}</h3>${rest.map((m) => row(m)).join('')}` : ''}`}
+      ${list.length ? '' : '<div class="empty"><b>Nothing veg here tonight</b><button class="alt sm" data-act="veg">Show everything</button></div>'}
+    </div>${cart.lane === l && cartBar() || liveStrip()}${tabbar('hub')}</div>`);
+  warm();
+});
 route('lane', (id) => {
   const l = id as Lane, i = lanes[l];
   if (sidesOnly(l)) seen('plate');
-  // One question first: from inside the college, or from outside it? Outside, there are two ways to have it.
-  const inside = l === 'L1', off = (x: Lane) => !(lanes[x].enabled && lanes[x].run), out: Lane = off('L2') && !off('L3') ? 'L3' : 'L2';
-  const tabs = `<div class="io ${inside ? '' : 'out'}" role="tablist"><button role="tab" aria-selected="${inside}" class="in ${inside ? 'on' : ''}" data-go="lane/L1">${WAY.L1.icon}<b>Inside college</b><small>${off('L1') ? 'Off' : 'You pick it up'}</small></button><button role="tab" aria-selected="${!inside}" class="${inside ? '' : 'on'}" data-go="lane/${inside ? out : l}">${I.bike}<b>Outside</b><small>${off(out) ? 'Off' : 'A bike brings it'}</small></button></div>`;
-  const ways = inside ? '' : `<div class="ways" role="tablist" aria-label="How">${(['L2', 'L3'] as Lane[]).map((x) => `<button role="tab" aria-selected="${x === l}" class="${x === l ? 'on' : ''}" data-go="lane/${x}">${x === 'L2' ? 'Bring it to my hostel' : "I'll go and eat there"}</button>`).join('')}</div>`;
+  // One question, one row: pick it up inside the college, or from outside, by bike or at the table.
+  const inside = l === 'L1', off = (x: Lane) => !(lanes[x].enabled && lanes[x].run);
+  const tabs = `<div class="io at-${l}" role="tablist"><i class="in">INSIDE COLLEGE</i><i>OUTSIDE</i>${([['L1', 'Pick up', WAY.L1.icon], ['L2', 'To my hostel', I.bike], ['L3', 'Eat there', WAY.L3.icon]] as [Lane, string, string][]).map(([x, t, icon]) => `<button role="tab" aria-selected="${x === l}" class="${x === 'L1' ? 'in' : ''} ${x === l ? 'on' : ''}" data-go="lane/${x}">${icon}<b>${off(x) ? 'Off' : t}</b></button>`).join('')}</div>`;
   const head = `<div class="topbar"><button data-back aria-label="Back">${I.back}</button><span class="tb-t hdt"><b>${MARK}${NAME}</b><small>${esc(desk())}, Kaveri Institute</small></span><button data-go="search" aria-label="Search">${I.search}</button></div>${tabs}`;
-  // A kitchen picked on another night may not be on this one.
-  if (only[l] && !dishes(l).some((m) => m.kitchenId === only[l])) delete only[l];
-  if (!i?.run || !i.tt) { paint(`<div class="scr lane">${head}<div class="body ${inside ? 'in' : ''}">${ways}<div class="empty"><b>Switched off by your college</b><small>The other ways still work.</small></div></div>${tabbar('hub')}</div>`); return; }
-  const okVeg = (m: MenuItem) => !ui.vegOnly || !nonVeg(m.name), side = sidesOnly(l);
-  const one = only[l], list = dishes(l).filter((m) => okVeg(m) && (!one || m.kitchenId === one)), packs = extras(l).filter(okVeg), ks = [...new Set(list.map((m) => m.kitchenId))];
-  const q = (m: MenuItem) => (cart.lane === l ? cart.lines[m.id] ?? 0 : 0);
-  const now = (m: MenuItem) => (l === 'L2' ? onSwiggy(m.id)?.pricePaise ?? 0 : 0);
-  const row = (m: MenuItem) => `<div class="dish" data-k="${m.id}" data-act="dish" data-id="${m.id}"><div class="d-l">${veg(m)}${m.featured ? `<span class="best">★ ${l === 'L2' ? "Tonight's pick" : 'Top pick'}</span>` : ''}<b>${esc(m.name)}</b><span class="d-p">${rupees(m.pricePaise)}</span>${now(m) > m.pricePaise ? `<small>${rupees(now(m))} if ordered now</small>` : ''}</div><div class="d-r"><img src="${pic(m.name, m.category)}" alt=""/>${step(m.id, q(m))}</div></div>`;
-  // Biggest saving on the printed price first.
-  const saves = (m: MenuItem) => (m.mrpPaise ?? m.pricePaise) - m.pricePaise;
-  const shelf = packs.length ? `<h3 class="sec">Instamart <small>hostel batch price</small></h3><div class="shelf">${[...packs].sort((a, b) => saves(b) - saves(a)).map((m) => `<div class="pc" data-k="${m.id}"><span class="pc-i"><img src="${pic(m.name, m.category)}" alt=""/>${q(m) ? step(m.id, q(m), true) : `<button class="plus" data-act="inc" data-id="${m.id}" aria-label="Add ${esc(m.name)}">+</button>`}</span><b>${rupees(m.pricePaise)}${saves(m) ? ` <s>${rupees(m.mrpPaise!)}</s>` : ''}</b><span>${esc(m.name)}</span></div>`).join('')}</div>` : '';
-  const kitchens = ks.map((k) => { const ms = list.filter((m) => m.kitchenId === k); return `<h3 class="sec kh" data-k="${k}"><span>${esc(ms[0].kitchenName)}</span>${badge(k)}<small>${esc(whereIs(k))}</small></h3>${ms.map(row).join('')}`; });
-  const rail = [...new Set(dishes(l).map((m) => m.kitchenId))].map((k) => { const ms = dishes(l).filter((m) => m.kitchenId === k), face = ms.find((m) => m.featured) ?? ms.find((m) => m.category === 'meal') ?? ms[0]; return `<button class="pl ${only[l] === k ? 'on' : ''}" data-k="p${k}" data-act="place" data-id="${k}" aria-pressed="${only[l] === k}"><img src="${pic(face.name, face.category)}" alt=""/><b>${esc(ms[0].kitchenName)}</b><small>${esc(whereIs(k))}</small></button>`; }).join('');
+  if (!i?.run || !i.tt) { paint(`<div class="scr lane">${head}<div class="body ${inside ? 'in' : ''}"><div class="empty"><b>Switched off by your college</b><small>The other ways still work.</small></div></div>${tabbar('hub')}</div>`); return; }
+  // Restaurants first, the busiest on top. A menu is one tap in.
+  const list = dishes(l).filter(okVeg), packs = extras(l).filter(okVeg), total = (ms: MenuItem[]) => ms.reduce((a, m) => a + orderedBy(m.id), 0);
+  const ks = [...new Set(list.map((m) => m.kitchenId))].map((k) => list.filter((m) => m.kitchenId === k).sort(byOrders)).sort((a, b) => total(b) - total(a));
+  const card = (ms: MenuItem[], store = false) => { const k = ms[0].kitchenId, n = total(ms); return `<button class="rs" data-k="r${k}" data-go="menu/${l}/${k}"><img src="${pic(ms[0].name, ms[0].category)}" alt=""/><span><b>${store ? 'Instamart' : esc(ms[0].kitchenName)}</b><small>${store ? 'Drinks and snacks, batch price' : esc(whereIs(k))}${n ? ` · ${n} orders` : ''}</small><em>${esc(ms.slice(0, 2).map((m) => m.name).join(', '))}</em></span><i>›</i></button>`; };
+  seen('taste');
   paint(`
     <div class="scr lane">${head}<div class="body ${inside ? 'in' : ''}">
-      ${ways}${times(l)}
-      <div class="places">${rail}</div>
-      ${one ? '' : together(l)}
-      <div class="srch"><button class="sbox" data-go="ask"><span>Ask ${NAME} for anything</span>${SPARK}</button><button class="veg ${ui.vegOnly ? 'on' : ''}" data-act="veg" aria-pressed="${ui.vegOnly}"><b>VEG</b><i></i></button></div>
+      ${times(l)}
+      ${forYou(l)}
+      <div class="rs-h"><h2>${sidesOnly(l) ? 'Goes well with dinner' : inside ? 'Places inside college' : 'Restaurants outside'}</h2>${vegSw()}</div>
+      ${ks.map((ms) => card(ms)).join('')}${packs.length ? card([...packs].sort(byOrders), true) : ''}
+      ${ks.length || packs.length ? '' : `<div class="empty"><b>${ui.vegOnly ? 'Nothing veg on this run' : 'Sold out'}</b>${ui.vegOnly ? '<button class="alt sm" data-act="veg">Show everything</button>' : '<small>Try another time above.</small>'}</div>`}
       ${l === 'L2' ? `<div id="bites">${biteCard()}</div>` : ''}
-      ${side ? `<h2 class="pick-h">Goes well with dinner</h2>${shelf}${kitchens.join('')}` : `${kitchens[0] ?? ''}${shelf}${kitchens.slice(1).join('')}`}
-      ${list.length || packs.length ? '' : `<div class="empty"><b>${ui.vegOnly ? 'Nothing veg on this run' : 'Sold out'}</b>${ui.vegOnly ? '<button class="alt sm" data-act="veg">Show everything</button>' : '<small>Try another place above.</small>'}</div>`}
+      <button class="sbox askb" data-go="ask"><span>Can't decide? Ask ${NAME}</span>${SPARK}</button>
     </div>${cart.lane === l && cartBar() || liveStrip()}${tabbar('hub')}</div>`);
   warm();
   void loadBites().then(() => { const b = $('#bites'); if (b && page === 'lane/L2') b.innerHTML = biteCard(); });
 });
 const bump = (d: number) => async (el: HTMLElement) => {
-  const id = el.dataset.id!, l = (el.dataset.lane as Lane | undefined) ?? (page.startsWith('lane/') ? page.slice(5) as Lane : cart.lane), c = d > 0 ? clash(id, l) : null, was = JSON.stringify(cart);
+  const id = el.dataset.id!, l = (el.dataset.lane as Lane | undefined) ?? laneIn() ?? cart.lane, c = d > 0 ? clash(id, l) : null, was = JSON.stringify(cart);
   paying = false;
   add(id, d, l);
   // One tap always adds. If that meant leaving another restaurant's food behind, one tap brings it back.
@@ -199,7 +222,7 @@ const bump = (d: number) => async (el: HTMLElement) => {
 };
 act('inc', bump(1)); act('dec', bump(-1));
 /** Anywhere on the dish adds it, not only the small button. */
-act('dish', (el) => { if (!(cart.lines[el.dataset.id!] && cart.lane === page.slice(5))) void bump(1)(el); });
+act('dish', (el) => { if (!(cart.lines[el.dataset.id!] && cart.lane === laneIn())) void bump(1)(el); });
 let undoT = 0;
 const dropUndo = () => { clearTimeout(undoT); screen.querySelector('.undo')?.remove(); };
 function undo(text: string, was: string) {
@@ -215,7 +238,7 @@ const cartBar = () => { const n = cartCount(); return n ? `<button class="cartba
 // ---------- cart ----------
 interface Quote { foodPaise: number; feePaise: number; creditUsedPaise: number; totalPaise: number; onDemandFeePaise: number }
 interface Savings { comparable: boolean; swiggy: { itemTotalPaise: number; deliveryPaise: number; taxesAndChargesPaise: number; toPayPaise: number } }
-export interface Group { code: string; ownBike: { needs: number; ready: boolean } | null; run: { id: string; readyAt: string; orderBy: string }; members: { name: string | null; paid: boolean }[]; hostFreeAt: number }
+export interface Group { code: string; ownBike: { needsPaise: number; paidPaise: number; ready: boolean } | null; run: { id: string; readyAt: string; orderBy: string }; members: { name: string | null; paid: boolean }[]; hostFreeAt: number }
 /** A run only carries a basket of ₹40 or more, unless friends share it (the backend's small-item rule). */
 const MIN_BASKET = 4000;
 const shortBy = () => (cart.lane === 'L2' && !cart.code && cartCount() ? Math.max(0, MIN_BASKET - cartLines().reduce((a, x) => a + x.q * x.m.pricePaise, 0)) : 0);
@@ -272,7 +295,7 @@ route('cart', async () => {
           <button role="radio" aria-checked="${now}" class="now ${now ? 'on' : ''}" data-act="when" data-now="1"><small>Order now</small><b>30–40 min</b><span>rider just for you</span><em>${rupees(reg.toPayPaise)}</em></button></div>` : ''}
         ${l === 'L1' && slots ? `<h4 class="bh">Ready in</h4><div class="slots">${slots.map((x) => `<button class="${cart.slot === x.at ? 'on' : ''}" data-act="slot" data-at="${x.at}" ${x.left ? '' : 'disabled'}><b>${inMin(l, x.at)} min</b><small>${x.left ? at(x.at) : 'Full'}</small></button>`).join('')}</div>` : ''}
         ${l === 'L3' ? `${how('L3', '', '', '')}` : ''}
-        <div class="box">${ls.map((x) => `<div class="cl" data-k="${x.m.id}">${x.m.kitchenType === 'instamart' ? `<img class="cl-i" src="${pic(x.m.name)}" alt=""/>` : veg(x.m)}<span class="grow">${esc(x.m.name)}</span>${step(x.m.id, x.q, true)}<span class="amt">${rupees(x.q * (now ? onSwiggy(x.m.id)!.pricePaise : x.m.pricePaise))}</span></div>`).join('')}<button class="more" data-go="lane/${l}">+ Add more</button></div>
+        <div class="box">${ls.map((x) => `<div class="cl" data-k="${x.m.id}">${x.m.kitchenType === 'instamart' ? `<img class="cl-i" src="${pic(x.m.name)}" alt=""/>` : veg(x.m)}<span class="grow">${esc(x.m.name)}</span>${step(x.m.id, x.q, true)}<span class="amt">${rupees(x.q * (now ? onSwiggy(x.m.id)!.pricePaise : x.m.pricePaise))}</span></div>`).join('')}<button class="more" data-go="${cart.kitchenId ? `menu/${l}/${cart.kitchenId}` : `lane/${l}`}">+ Add more</button></div>
         ${packs.length && regular && quote ? `<div class="nowcmp">${I.bike}<span class="grow"><b>Ordered now: ${rupees(regular)}</b><small>${food.length ? 'Two Swiggy orders, two riders' : 'On Instamart, with its own rider'}</small></span></div>` : ''}
         ${gap ? `<h4 class="bh">Add ${rupees(gap)} more to ride with your hostel</h4><div class="pgrid top">${toppers().map((m) => `<div class="pc" data-k="${m.id}"><span class="pc-i"><img src="${pic(m.name, m.category)}" alt=""/><button class="plus" data-act="inc" data-id="${m.id}" aria-label="Add ${esc(m.name)}">+</button></span><b>${rupees(m.pricePaise)}</b><span>${esc(m.name)}</span></div>`).join('')}</div>` : ''}
         ${l === 'L2' && !gap && !now && goesWith().length ? `<h4 class="bh">${food.length ? 'Add a drink. Same order' : 'Add food. Same order'}</h4><div class="pgrid top">${goesWith().map((m) => `<div class="pc" data-k="${m.id}"><span class="pc-i"><img src="${pic(m.name, m.category)}" alt=""/><button class="plus" data-act="inc" data-id="${m.id}" aria-label="Add ${esc(m.name)}">+</button></span><b>${rupees(m.pricePaise)}</b><span>${esc(m.name)}</span></div>`).join('')}</div>` : ''}
@@ -298,7 +321,7 @@ act('pay-now', () => {
 /** Others in the hostel order too. Eight bags fill one bike, so the demo's crowd stops there. */
 const FILL: Record<Lane, number> = { L2: 8, L1: 4, L3: 3 };
 const fillRun = (l: Lane, runId: string, kitchenId: string) => api(`${DEMO}/join`, 'POST', { runId, kitchenId, fillTo: FILL[l] }).catch(() => undefined);
-const joinRun = (runId: string, kitchenId: string, count: number, code?: string) => api<{ joined: { name: string; dish: string }[] }>(`${DEMO}/join`, 'POST', { runId, kitchenId, count, ...(code ? { code } : {}) });
+const joinRun = (runId: string, kitchenId: string, count: number, code?: string, spendPaise?: number) => api<{ joined: { name: string; dish: string }[] }>(`${DEMO}/join`, 'POST', { runId, kitchenId, count, ...(code ? { code } : {}), ...(spendPaise ? { spendPaise: Math.max(4000, spendPaise) } : {}) });
 export function follow(l: Lane, id: string) { S.orders[l] = id; S.lane = l; if (lanes[l].tt) S.times[l] = lanes[l].tt!; delete live[l]; save(); }
 const payCart = () => payFor(cart.lane, quote!, orderBody, cart.kitchenId!, regular, () => { clearCart(); group = null; });
 /** Payment, then the order is followed. `body` is read when Pay is pressed, so it is for the run that is open then. */
@@ -360,16 +383,20 @@ act('send-own', async () => {
   try { const r = await api<{ bags: number }>(`/share-links/${S.own.code}/send`, 'POST'); toast(`Sent. ${r.bags} bags, one bike, only yours`); S.own = null; save(); } catch (e) { toast((e as Error).message); }
   changed(); await refreshTrack?.();
 });
-const goal = () => group?.ownBike?.needs ?? group?.hostFreeAt ?? 5;
-export const friendsLeft = () => (group ? Math.max(0, goal() - 1 - group.members.filter((m) => m.paid).length) : 4);
+/** Food in the host's own cart. It counts towards their bike as soon as it is paid for. */
+const mineNow = () => cartLines().reduce((a, x) => a + x.q * x.m.pricePaise, 0);
+const toGo = () => (group?.ownBike ? Math.max(0, group.ownBike.needsPaise - group.ownBike.paidPaise - mineNow()) : 0);
+const meter = (paid: number, mine: number, needs: number) => `<div class="meter" role="img" aria-label="${rupees(paid + mine)} of ${rupees(needs)}"><i style="width:${Math.min(100, (paid / needs) * 100)}%"></i><i class="me" style="width:${Math.min(100 - Math.min(100, (paid / needs) * 100), (mine / needs) * 100)}%"></i></div>`;
+const goal = () => group?.hostFreeAt ?? 5;
+export const friendsLeft = () => (group?.ownBike ? Math.ceil(toGo() / 60_000) : group ? Math.max(0, goal() - 1 - group.members.filter((m) => m.paid).length) : 4);
 route('group', async () => {
   if (!cartCount() || cart.lane !== 'L2') { go('cart', true); return; }
   if (!cart.code) {
     const soon = plus(lanes.L2.tt!.opens, 70);
     paint(`<div class="scr grpscr">${top('Order with friends', 'Everyone picks and pays their own', 'L2')}<div class="body gch">
       <button class="gc" data-act="invite" data-own="0"><span class="gc-i">${WAY.L2.icon}</span><span class="grow"><b>Share the hostel bike</b><small>${readyTime('L2')}, with everyone else</small><em>5 friends in, your fee is ₹0</em></span><i>›</i></button>
-      <button class="gc" data-act="invite" data-own="1"><span class="gc-i own">${I.bike}</span><span class="grow"><b>A bike of our own</b><small>About ${at(soon)}, straight to you</small><em>For 8 or more</em></span><i>›</i></button>
-      <p class="note c">Fewer than 8 in the end? You ride with the hostel. Nothing is lost.</p></div></div>`);
+      <button class="gc" data-act="invite" data-own="1"><span class="gc-i own">${I.bike}</span><span class="grow"><b>A bike of our own</b><small>About ${at(soon)}, straight to you</small><em>${rupees(120_000)} of food between you</em></span><i>›</i></button>
+      <p class="note c">Don't get there? You ride with the hostel. Nothing is lost.</p></div></div>`);
     return;
   }
   if (!group) { paint(spinner); await loadGroup(); }
@@ -378,7 +405,7 @@ route('group', async () => {
   paint(`
     <div class="scr grpscr">${top(own ? 'A bike of your own' : 'Sharing the hostel bike', `${at(group.run.readyAt)} · ${desk()}`, 'L2')}
       <div class="body">
-        <div class="g-hero"><b>${left ? `${left} to go` : own ? 'The bike is yours' : 'Your fee is ₹0'}</b><small>${left ? (own ? `${n} people fill one bike` : `At ${n} people, the host's fee is ₹0`) : own ? 'Pay for yours, then send it' : 'Five on one link. You ride free.'}</small><div class="g-dots ${own ? 'eight' : ''}">${Array.from({ length: n }, (_, i) => `<i class="${i <= paid ? 'on' : ''}"></i>`).join('')}</div></div>
+        <div class="g-hero"><b>${left ? (own ? `${rupees(toGo())} to go` : `${left} to go`) : own ? 'The bike is yours' : 'Your fee is ₹0'}</b><small>${left ? (own ? `${rupees(own.needsPaise)} of food gets your own bike` : `At ${n} people, the host's fee is ₹0`) : own ? 'Pay for yours, then send it' : 'Five on one link. You ride free.'}</small>${own ? meter(own.paidPaise, mineNow(), own.needsPaise) : `<div class="g-dots">${Array.from({ length: n }, (_, i) => `<i class="${i <= paid ? 'on' : ''}"></i>`).join('')}</div>`}</div>
         <div class="box"><div class="cl"><span class="pav">${esc((me?.name ?? 'Y')[0])}</span><span class="grow">You</span><small>host</small></div>${group.members.map((m) => `<div class="cl"><span class="pav alt">${esc((m.name ?? '?')[0])}</span><span class="grow">${esc(m.name ?? 'A friend')}</span><small class="okc">${m.paid ? 'Paid ✓' : 'Choosing…'}</small></div>`).join('')}</div>
         ${own ? '<button class="alt wide" data-act="merge">Ride with the hostel instead</button>' : '<p class="note c">Nobody sees what anyone else paid, and nobody owes anybody.</p>'}
       </div>
@@ -390,8 +417,8 @@ act('share', async () => {
   joining = true; render();
   try {
     while (cart.code && friendsLeft()) {
-      await wait(group.ownBike ? 380 : 650);
-      const r = await joinRun(cart.runId!, cart.kitchenId!, 1, cart.code);
+      await wait(650);
+      const r = await joinRun(cart.runId!, cart.kitchenId!, 1, cart.code, group.ownBike ? Math.min(60_000, toGo()) : undefined);
       if (!r.joined.length) break;
       arch.flow(['app-api', 'pay-api'], 'Group link', `${r.joined[0].name} paid for their own ${r.joined[0].dish.toLowerCase()}`);
       await loadGroup();
@@ -410,6 +437,16 @@ export interface Order {
   run: { orderBy: string; readyAt: string; windowEndAt: string }; batch: { ordersInBatch: number }; leavingAt: string | null;
   items: { name: string; quantity: number }[]; receipt: { totalPaise: number; feePaise: number; creditsEarned: { amountPaise: number; reason: string }[] }; tracking: Tracking | null; pendingPayment: Payment | null;
 }
+const bagsWith = (o: Order) => o.tracking?.partner?.bags ?? o.batch.ordersInBatch;
+/** Where Play stops: what just happened, in the numbers of the order it placed. */
+route('end', async () => {
+  const id = S.orders.L2, o = id ? await api<Order>(`/me/orders/${id}`).catch(() => null) : null; if (page !== 'end') return;
+  if (!o) { go('home', true); return; }
+  const n = bagsWith(o), fee = o.receipt.feePaise, was = S.paid.L2?.onDemandFeePaise ?? 2600, row = (who: string, t: string) => `<li><small>${who}</small><b>${t}</b></li>`;
+  paint(`<div class="scr endscr"><div class="end-n"><b>${n}</b><span>orders</span><i></i><b>1</b><span>ride</span></div>
+    <ul>${row('Student', `${rupees(fee)} delivery, not ${rupees(was)}`)}${row('Kitchen', 'One list, cooked once')}${row('Rider', 'One pickup, one drop')}${row('College', 'One bike at the gate')}</ul>
+    <button class="end-go" data-go="home">Try it yourself</button></div>`);
+});
 export let refreshTrack: (() => Promise<void>) | null = null;
 /** When the world moves next, so the rider rides smoothly between Swiggy's location events. */
 export const ride = { nextAt: 0 };
@@ -471,11 +508,12 @@ route('track', (id) => {
     const html = `<span class="grab"></span><h2>${esc(head[o.status] ?? statusLine(o.status, l, ready))}</h2><p class="muted">${esc(sub)}</p>
       ${r >= 0 ? `<div class="prog" style="grid-template-columns:repeat(${steps.length},1fr)">${names.map((x, i) => `<span class="${i < r ? 'done' : i === r ? 'done now' : ''}"><i></i>${x}</span>`).join('')}</div>` : ''}
       ${w ? `<div class="wait-row"><span>${esc(w[0])}</span><button data-act="ff" data-lane="${l}">${w[1]} ▸▸</button></div>` : ''}
-      ${own?.ownBike ? `<div class="ownb"><b>${mates} of ${own.ownBike.needs} on your bike</b><div class="g-dots eight">${Array.from({ length: own.ownBike.needs }, (_, i) => `<i class="${i < mates ? 'on' : ''}"></i>`).join('')}</div>${own.ownBike.ready ? '<button class="go wide" data-act="send-own">Send our bike now</button>' : ''}<button class="alt wide" data-act="merge">Ride with the hostel instead</button></div>` : ''}
+      ${own?.ownBike ? `<div class="ownb"><b>${own.ownBike.ready ? 'Your own bike is ready' : `${rupees(own.ownBike.needsPaise - own.ownBike.paidPaise)} to go`}</b><small>${mates} ${mates === 1 ? 'bag' : 'bags'}, ${rupees(own.ownBike.paidPaise)} of food</small>${meter(own.ownBike.paidPaise, 0, own.ownBike.needsPaise)}${own.ownBike.ready ? '<button class="go wide" data-act="send-own">Send our bike now</button>' : ''}<button class="alt wide" data-act="merge">Ride with the hostel instead</button></div>` : ''}
       ${credit ? `<p class="good-note">The kitchen ran late. ${rupees(credit.amountPaise)} credit is yours for next time.</p>` : ''}
       ${o.status === 'pending_payment' ? `<button class="go wide" data-act="pay-held" data-id="${o.id}">Pay ${rupees(o.receipt.totalPaise)}</button>` : ''}
       ${l === 'L3' && ['open', 'locked'].includes(o.status) && !o.leavingAt ? `<button class="go wide" data-act="leave" data-mode="walk" data-id="${o.id}">I'm leaving, on foot</button><button class="go wide second" data-act="leave" data-mode="bike" data-id="${o.id}">I'm leaving, by bike</button>` : ''}
       ${there && ready ? `<button class="go wide scan" data-act="scan" data-lane="${l}" data-id="${o.id}" data-code="${esc(o.bagCode)}">Scan my bag <small>${esc(o.bagCode)}</small></button>` : ''}
+      ${o.status === 'collected' && l === 'L2' && bagsWith(o) > 1 ? `<div class="one"><b>${bagsWith(o)} orders, 1 ride</b><small>Ordered one by one, that is ${bagsWith(o)} rides</small></div>` : ''}
       ${o.status === 'collected' && p ? `<div class="receipt"><span><small>You paid</small><b>${rupees(p.totalPaise)}</b></span><span><small>${NAME} fee</small><b>${rupees(p.feePaise)}</b></span>${p.regularPaise ? `<span><small>If ordered now</small><b class="was">${rupees(p.regularPaise)}</b></span>` : `<span><small>Delivery saved</small><b class="okc">${rupees(Math.max(0, p.onDemandFeePaise - p.feePaise))}</b></span>`}</div>` : ''}
       ${o.status === 'collected' && mine && l === 'L2' && S.bite ? biteCard() : ''}
       ${t?.partner?.name && moving && !done ? `<div class="partner"><span class="pav">${esc(t.partner.name[0])}</span><span class="grow"><b>${esc(t.partner.name)}</b><small>Swiggy partner, with ${t.partner.bags} bags for your hostel</small></span>${t.partner.photoUrl ? `<a href="${esc(t.partner.photoUrl)}" target="_blank" rel="noreferrer">Drop photo</a>` : ''}</div>` : ''}
@@ -567,6 +605,7 @@ act('scan', async (el) => {
     await wait(550);
   } catch (e) { toast((e as Error).message); }
   dismiss(ov);
+  void loadTaste().catch(() => undefined);
   changed(); await refreshTrack?.();
 });
 
@@ -582,7 +621,8 @@ route('search', () => {
     const ql = q.toLowerCase();
     const all = LANES.flatMap((l) => [...dishes(l), ...extras(l)].filter((m) => `${m.name} ${m.kitchenName}`.toLowerCase().includes(ql)).map((m) => ({ m, l })));
     const mine = all.filter((x, i) => all.findIndex((y) => y.m.id === x.m.id) === i); // the same dish, brought to the hostel, is the one shown
-    const draw = (sw: string) => { redrawSearch = () => { draw(sw); const s = $('#sbar'); if (s) s.innerHTML = cartBar(); }; box.innerHTML = `${mine.length ? `<h3 class="sec hd-sec">${MARK}Order ahead</h3>${mine.map(({ m, l }) => `<div class="sr-row hd"><img src="${pic(m.name, m.category)}" alt=""/><span><b>${esc(m.name)}</b><small>${esc(m.kitchenName)}</small><small>${badge(m.kitchenId)} ${l === 'L2' ? `Hostel ${readyTime(l)}` : l === 'L1' ? `Ready ${readyTime(l)}` : 'Eat there'}</small></span><span class="sr-a"><em>${rupees(m.pricePaise)}</em>${step(m.id, cart.lane === l ? cart.lines[m.id] ?? 0 : 0, true, l)}</span></div>`).join('')}` : ''}<h3 class="sec">Order now</h3>${sw}`; };
+    const spots = LANES.flatMap((l) => [...new Map(dishes(l).map((m) => [m.kitchenId, m])).values()].map((m) => ({ m, l }))).filter(({ m }) => m.kitchenName.toLowerCase().includes(ql)).filter((x, i, a) => a.findIndex((y) => y.m.kitchenId === x.m.kitchenId) === i);
+    const draw = (sw: string) => { redrawSearch = () => { draw(sw); const s = $('#sbar'); if (s) s.innerHTML = cartBar(); }; box.innerHTML = `${spots.map(({ m, l }) => `<button class="sr-row" data-go="menu/${l}/${m.kitchenId}"><img src="${pic(m.name, m.category)}" alt=""/><span><b>${esc(m.kitchenName)}</b><small>${badge(m.kitchenId)} ${esc(whereIs(m.kitchenId))}</small></span><em>Menu ›</em></button>`).join('')}${mine.length ? `<h3 class="sec hd-sec">${MARK}Order ahead</h3>${mine.map(({ m, l }) => `<div class="sr-row hd"><img src="${pic(m.name, m.category)}" alt=""/><span><b>${esc(m.name)}</b><small>${esc(m.kitchenName)}</small><small>${badge(m.kitchenId)} ${l === 'L2' ? `Hostel ${readyTime(l)}` : l === 'L1' ? `Ready ${readyTime(l)}` : 'Eat there'}</small></span><span class="sr-a"><em>${rupees(m.pricePaise)}</em>${step(m.id, cart.lane === l ? cart.lines[m.id] ?? 0 : 0, true, l)}</span></div>`).join('')}` : ''}<h3 class="sec">Order now</h3>${sw}`; };
     draw('<div class="center"><span class="spin"></span></div>');
     try {
       const [{ dishes: sw }, im] = await Promise.all([api<{ dishes: { name: string; pricePaise: number; restaurant: { id: string; name: string } }[] }>(`/me/swiggy/dishes?addressId=${ADDRESS}&q=${encodeURIComponent(q)}`), searchProducts(q)]);

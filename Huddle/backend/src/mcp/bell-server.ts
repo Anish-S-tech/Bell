@@ -232,7 +232,9 @@ export function createBellMcpServer(d: BellMcpDeps, p: Principal): McpServer {
       const me = await d.account.me(p.id).catch(() => null);
       const saved = me?.pickupPoint?.id;
       const run = await d.catalog.runDetail(input.runId).catch(() => null);
-      const valid = run?.pickupPoints ?? [];
+      // A counter hands over only its own kitchen's food, so a canteen order has one answer and no question.
+      const dish = run?.menu.find((m) => m.id === input.items[0]?.menuItemId), theirs = (run?.pickupPoints ?? []).filter((pt) => pt.kitchenId && pt.kitchenId === dish?.kitchenId);
+      const valid = theirs.length ? theirs : run?.pickupPoints ?? [];
       if (saved && valid.some((pt) => pt.id === saved)) input.handoverPointId = saved;
       else if (valid.length === 1) input.handoverPointId = valid[0].id;
       else if (valid.length > 1) {

@@ -38,7 +38,7 @@ const needsOpenNightRun = () => {
   if (!w.nightRun) throw new Error('No hostel-desk run is taking orders (Night run 7–9 PM IST, or the exam late run until 11 PM in exam week). Run these tests in that window.');
 };
 /** Fee on L2: 8% of the food, at least ₹4, at most ₹15. */
-const l2Fee = (foodPaise: number) => Math.min(1500, Math.max(400, Math.round(foodPaise * 0.08)));
+const l2Fee = (foodPaise: number) => Math.min(1500, Math.max(400, Math.round(foodPaise * 0.0008) * 100));
 
 // ---------------------------------------------------------------- Health and auth
 
@@ -121,7 +121,7 @@ describe('order quote rules (one test per error code)', () => {
     return { menuItemId: it.menuItemId ?? it.id, quantity };
   };
 
-  it('quotes 8% on L2 (2 × Egg bhurji bowl at ₹59 -> ₹9.44 fee on the Night run)', async () => {
+  it('quotes 8% on L2 (2 × Egg bhurji bowl at ₹59 -> ₹9 fee on the Night run)', async () => {
     needsOpenNightRun();
     const price = w.item(w.dishName!).pricePaise;
     const r = await quote({ runId: w.nightRun.id, items: [line(w.dishName!, 2)] });
@@ -130,7 +130,7 @@ describe('order quote rules (one test per error code)', () => {
     expect(r.body.feePaise).toBe(l2Fee(price * 2));
     expect(r.body.totalPaise).toBe(price * 2 + l2Fee(price * 2));
     expect(r.body.youSavePaise).toBe(r.body.onDemandFeePaise - l2Fee(price * 2));
-    if (w.dishName === 'Egg bhurji bowl') expect(r.body.feePaise).toBe(944);
+    if (w.dishName === 'Egg bhurji bowl') expect(r.body.feePaise).toBe(900);
   });
 
   it('caps the L2 fee at ₹15', async () => {
@@ -186,7 +186,7 @@ describe('order quote rules (one test per error code)', () => {
     if (!w.instamartItem) ctx.skip();
     const r = await quote({ runId: w.nightRun.id, items: [line(w.instamartItem!, 3)] });
     expect(r.status).toBe(201);
-    expect(r.body.feePaise).toBe(Math.min(1_500, Math.max(400, Math.round(r.body.foodPaise * 0.08))));
+    expect(r.body.feePaise).toBe(Math.min(1_500, Math.max(400, Math.round(r.body.foodPaise * 0.0008) * 100)));
   });
 
   it('small_basket: one dish under ₹40 alone (Gulab jamun on the Night run)', async (ctx) => {
@@ -638,7 +638,7 @@ describe('sold out and kitchen hours', () => {
     needsOpenNightRun();
     const it = w.item(w.dishName!);
     const kitchenUser = S.chnKitchenFor(it.kitchenId);
-    const menus = await call('GET', '/kitchen/menus', { token: kitchenUser.token });
+    const menus = await call('GET', `/kitchen/menus?date=${w.nightRun.serviceDate}`, { token: kitchenUser.token });
     expect(menus.status).toBe(200);
     expect(menus.body.some((r: any) => r.runId === w.nightRun.id && r.menuItemId === it.id)).toBe(true);
     const off = await call('PATCH', `/kitchen/runs/${w.nightRun.id}/items/${it.id}`, { token: kitchenUser.token, body: { soldOut: true } });
@@ -793,7 +793,7 @@ describe('eating out: the restaurant cooks for each guest as they leave', () => 
     expect((await call('POST', `/me/orders/${mine.id}/leaving-now`, { token: s.token, body: { travelMode: 'walk' } })).status).toBe(201);
     const g = (await guests()).find((x) => x.bagCode === mine.bagCode);
     expect(g.sealed).toBe(false);
-    expect(new Date(g.arrivesAt).getTime()).toBeGreaterThan(Date.now());
+    expect(new Date(g.arrivesAt).getTime()).toBeGreaterThan(Date.now() + Number(process.env.BELL_CLOCK_SHIFT_MIN ?? 0) * 60_000);
 
     // Someone who has not left is not cooked for, even if the kitchen names their bag.
     expect((await call('POST', `/kitchen/batches/${g.batch}/pack`, { token: kitchen.token, body: { bagCodes: [other.bagCode] } })).status).toBe(409);

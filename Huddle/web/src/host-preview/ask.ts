@@ -182,7 +182,7 @@ async function answer(m: Meaning, call: Call): Promise<string> {
       const r = await call('last_bite_nearby'), x = r.listings?.[0];
       return x ? `One bag at ${esc(desk())}: ${esc(x.items.join(', '))}, <b>${rupees(x.pricePaise)}</b>, half price. <button class="link" data-go="lane/L2">Get it</button>` : 'Nothing left over right now. Unclaimed bags go half price about 30 minutes after a run.';
     }
-    case 'group': return `Start a cart for your hostel, then tap "Order with your floor". Everyone pays their own, and with five in, your fee is ₹0. <button class="link" data-go="lane/L2">Start one</button>`;
+    case 'group': return `Start a cart for your hostel, then tap "Order with friends". Everyone pays their own, and with five in, your fee is ₹0. <button class="link" data-go="lane/L2">Start one</button>`;
     case 'fees': return 'In your hostel: ₹4 to ₹15, because everyone shares one bike. At the canteen: ₹1 to ₹5. Going out: ₹0.';
     case 'how': return "Order now, and a rider comes just for you. Order ahead, and your food meets you at a fixed time: one bike for the whole hostel, a shelf at the canteen, or a counter at the restaurant. That's why the fee is small.";
     case 'now': return `Then ${NAME} isn't it. Order now on Swiggy, about 30 to 40 minutes with your own rider. <button class="link" data-go="home">Show me</button>`;

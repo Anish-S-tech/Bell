@@ -6,13 +6,14 @@ import { CLOCK, Clock, DB } from '../common/tokens';
 import { bad, conflict, notFound } from '../common/errors';
 import { shareCode } from '../domain/codes';
 import { addMin } from '../domain/time';
-import { OWN_BIKE_MIN } from '../domain/vehicles';
+import { OWN_BIKE_MAX_BAGS, OWN_BIKE_PAISE } from '../domain/vehicles';
 import { CatalogService, LANE_POINT_TYPES } from './catalog.service';
 import { OrdersService } from './orders.service';
 
 /**
  * Bell Share (SS-1): one link for a room or group of friends. Each friend adds and pays for
- * their own items; nobody sees the group total (SYS-010).
+ * their own items; nobody sees what anyone else spent (SYS-010). A group filling its own bike sees
+ * one shared total, because that total is what earns the bike.
  */
 @Injectable()
 export class ShareService {
@@ -47,7 +48,7 @@ export class ShareService {
     return this.db.transaction(async (tx) => {
       const [run] = await tx.insert(runs).values({
         campusId: parent.campusId, name: 'Own bike', lane: 'L2', kind: 'group', parentRunId: parent.id, serviceDate: parent.serviceDate, womenOnly: parent.womenOnly,
-        opensAt: new Date(Math.min(+now, +lockAt)), lockAt, packBy: addMin(readyAt, -25), readyAt, windowEndAt: addMin(readyAt, 10), lastBiteAt: addMin(readyAt, 30), capacity: OWN_BIKE_MIN * 2, status: 'open',
+        opensAt: new Date(Math.min(+now, +lockAt)), lockAt, packBy: addMin(readyAt, -25), readyAt, windowEndAt: addMin(readyAt, 10), lastBiteAt: addMin(readyAt, 30), capacity: OWN_BIKE_MAX_BAGS, status: 'open',
       }).returning();
       const menu = await tx.select({ row: runMenuItems }).from(runMenuItems).innerJoin(menuItems, eq(menuItems.id, runMenuItems.menuItemId)).innerJoin(kitchens, eq(kitchens.id, menuItems.kitchenId))
         .where(and(eq(runMenuItems.runId, parent.id), or(eq(kitchens.id, kitchenId), eq(kitchens.type, 'instamart'))));
@@ -56,7 +57,7 @@ export class ShareService {
     });
   }
 
-  /** What anyone opening the link sees. Member names, never amounts. */
+  /** What anyone opening the link sees. Member names, never who spent what. */
   async view(code: string, viewerId?: string) {
     const link = await this.db.query.shareLinks.findFirst({ where: eq(shareLinks.code, code.toUpperCase()) });
     if (!link) throw notFound('Group link');
@@ -69,13 +70,14 @@ export class ShareService {
     const members = await this.db.select({ name: users.name, userId: users.id, paid: sql<boolean>`${orders.paidAt} is not null` })
       .from(orders).innerJoin(users, eq(users.id, orders.userId))
       .where(and(eq(orders.shareLinkId, link.id), sql`${orders.status} not in ('expired', 'pending_payment')`));
+    const [spent] = run!.kind === 'group' ? await this.db.select({ paise: sql<number>`coalesce(sum(${orders.foodPaise}), 0)::int` }).from(orders).where(and(eq(orders.runId, run!.id), eq(orders.status, 'open'))) : [{ paise: 0 }];
     const paidMembers = await this.ordersSvc.distinctPaidMembers(this.db, link.id);
     const rule = await this.catalog.feeRule(this.db, run!.campusId, run!.lane, run!.serviceDate);
     const menu = (await this.catalog.runDetail(run!.id)).menu.filter((m) => m.kitchenId === kitchen!.id || m.kitchenType === 'instamart');
     return {
       code: link.code, status: link.status, host: host!.name, youAreHost: viewerId === link.hostUserId,
-      /** Their own bike, and how many it takes; null on a shared batch. */
-      ownBike: run!.kind === 'group' ? { needs: OWN_BIKE_MIN, ready: paidMembers >= OWN_BIKE_MIN } : null,
+      /** Their own bike, and the food value it takes; null on a shared batch. */
+      ownBike: run!.kind === 'group' ? { needsPaise: OWN_BIKE_PAISE, paidPaise: spent.paise, ready: spent.paise >= OWN_BIKE_PAISE } : null,
       run: { id: run!.id, name: run!.name, orderBy: run!.lockAt, readyAt: run!.readyAt, windowEndAt: run!.windowEndAt },
       kitchen: kitchen!.name, pickupPoint: point!.name,
       members: members.map((m) => ({ name: m.name, paid: m.paid })),

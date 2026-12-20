@@ -35,7 +35,8 @@ export interface FeeQuote {
 export function quoteFee(rule: FeeRule, feeBasePaise: number, hostPerk: boolean): FeeQuote {
   if (hostPerk) return { feePaise: 0, atCap: false, hostPerkApplied: true, note: 'Host perk: no fee on your own order.' };
   if (rule.percentBp === 0) return { feePaise: 0, atCap: false, hostPerkApplied: false, note: null };
-  const raw = Math.round((feeBasePaise * rule.percentBp) / 10_000);
+  // Whole rupees: nobody should have to read ₹5.52 on a bill.
+  const raw = Math.round((feeBasePaise * rule.percentBp) / 1_000_000) * 100;
   const fee = Math.min(rule.maxFeePaise, Math.max(rule.minFeePaise, raw));
   const atCap = raw >= rule.maxFeePaise;
   return {

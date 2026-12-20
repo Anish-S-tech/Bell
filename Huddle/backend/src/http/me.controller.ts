@@ -65,6 +65,8 @@ export class MeController {
 
   @Get('me/credits') credits(@Me() p: Principal) { return this.account.credits(p.id); }
   @Get('me/savings') savings(@Me() p: Principal) { return this.account.savings(p.id); }
+  /** The dishes this student orders most, and the college's most ordered. */
+  @Get('me/taste') taste(@Me() p: Principal) { return this.account.taste(p.id); }
   @Get('me/notifications') notifications(@Me() p: Principal) { return this.account.notifications(p.id); }
 
   // ---- Orders ----

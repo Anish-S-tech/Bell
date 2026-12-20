@@ -8,18 +8,18 @@ const L3 = DEFAULT_RULES.L3;
 
 describe('quoteFee', () => {
   it('L2 charges 8% of the basket', () => {
-    expect(quoteFee(L2, 13_000, false)).toMatchObject({ feePaise: 1_040, atCap: false, hostPerkApplied: false, note: null });
+    expect(quoteFee(L2, 13_000, false)).toMatchObject({ feePaise: 1_000, atCap: false, hostPerkApplied: false, note: null });
   });
 
   it('L2 never charges less than the ₹4 minimum', () => {
     expect(quoteFee(L2, 2_000, false).feePaise).toBe(400); // 8% would be ₹1.60
     expect(quoteFee(L2, 5_000, false).feePaise).toBe(400); // exactly ₹4
-    expect(quoteFee(L2, 5_100, false).feePaise).toBe(408);
+    expect(quoteFee(L2, 5_100, false).feePaise).toBe(400);
   });
 
   it('L2 caps the fee at ₹15 and says so', () => {
-    const below = quoteFee(L2, 18_700, false); // 8% = ₹14.96
-    expect(below).toMatchObject({ feePaise: 1_496, atCap: false });
+    const below = quoteFee(L2, 17_500, false); // 8% = ₹14.00
+    expect(below).toMatchObject({ feePaise: 1_400, atCap: false });
     const at = quoteFee(L2, 18_750, false); // 8% = ₹15.00
     expect(at).toMatchObject({ feePaise: 1_500, atCap: true });
     expect(at.note).toMatch(/cap/);
@@ -43,10 +43,10 @@ describe('quoteFee', () => {
     }
   });
 
-  it('rounds to whole paise', () => {
-    const q = quoteFee(L2, 12_345, false); // 8% = 987.6
-    expect(Number.isInteger(q.feePaise)).toBe(true);
-    expect(q.feePaise).toBe(988);
+  it('rounds to whole rupees', () => {
+    const q = quoteFee(L2, 12_345, false); // 8% = ₹9.88
+    expect(Number.isInteger(q.feePaise / 100)).toBe(true);
+    expect(q.feePaise).toBe(1_000);
   });
 
   it('fee for an empty basket is the minimum, not zero or negative', () => {

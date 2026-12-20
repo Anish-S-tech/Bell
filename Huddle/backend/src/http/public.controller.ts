@@ -45,8 +45,8 @@ export class PublicController {
 
   @Get('runs/:id') run(@Param('id') id: string) { return this.catalog.runDetail(parse(zUuid, id)); }
 
-  /** The other batches of the same day on the same lane, to pick a time from. */
-  @Get('runs/:id/batches') batches(@Param('id') id: string) { return this.catalog.batches(parse(zUuid, id)); }
+  /** The other batches of the same day on the same lane, to pick a time from. `?all=1` adds those already closed. */
+  @Get('runs/:id/batches') batches(@Param('id') id: string, @Query('all') all?: string) { return this.catalog.batches(parse(zUuid, id), all === '1'); }
 
   /** Counts and top dish at a pickup point for a run. Never names. */
   @Get('runs/:id/activity')

@@ -45,25 +45,33 @@ describe('a group with its own bike', () => {
     expect(link.status, JSON.stringify(link.body)).toBe(201);
     return { s, run, dish, link: link.body };
   };
-  const join = (g: any, count: number) => call('POST', '/integration/v1/dev/demo/join', { token: g.s.token, body: { runId: g.link.runId, kitchenId: g.dish.kitchenId, code: g.link.code, count } });
+  const join = (g: any, count: number, spendPaise?: number) => call('POST', '/integration/v1/dev/demo/join', { token: g.s.token, body: { runId: g.link.runId, kitchenId: g.dish.kitchenId, code: g.link.code, count, spendPaise } });
   const view = async (g: any) => (await call('GET', `/share-links/${g.link.code}`, { token: g.s.token })).body;
 
-  it('is private, comes sooner than the hostel batch, and leaves only once eight have paid', async () => {
+  it('is private, comes sooner than the hostel batch, and leaves once the money is there, however few they are', async () => {
     const g = await start('9000010042', 1);
     expect(g.link.runId).not.toBe(g.run);
     expect((await batchesOf(g.run)).some((b) => b.id === g.link.runId)).toBe(false);
     const shared = (await call('GET', `/runs/${g.run}`)).body;
     expect(+new Date(g.link.readyAt)).toBeLessThan(+new Date(shared.readyAt));
-    expect((await join(g, 5)).body.joined).toHaveLength(5);
-    expect((await view(g)).ownBike).toMatchObject({ needs: 8, ready: false });
+    expect((await join(g, 1)).body.joined).toHaveLength(1);
+    const little = (await view(g)).ownBike;
+    expect(little).toMatchObject({ needsPaise: 120_000, ready: false });
+    expect(little.paidPaise).toBeGreaterThan(0);
     const early = await call('POST', `/share-links/${g.link.code}/send`, { token: g.s.token });
     expect([early.status, early.body.error?.code ?? early.body.code]).toEqual([409, 'group_small']);
-    await join(g, 3);
-    expect((await view(g)).ownBike.ready).toBe(true);
+    // Two more people with a party's worth of food: three bags, not eight.
+    expect((await join(g, 2, 60_000)).body.joined).toHaveLength(2);
+    const v = await view(g);
+    expect(v.ownBike.ready).toBe(true);
+    expect(v.members.every((m: any) => Object.keys(m).sort().join() === 'name,paid')).toBe(true);
     const other = await login('9000010044');
     expect((await call('POST', `/share-links/${g.link.code}/send`, { token: other.token })).status).toBe(404);
     const sent = await call('POST', `/share-links/${g.link.code}/send`, { token: g.s.token });
-    expect(sent.body).toMatchObject({ bags: 8, bikes: 1 });
+    expect(sent.body).toMatchObject({ bags: 3, bikes: 1 });
+    // Closed to students, still on the college's list for the day.
+    expect((await batchesOf(g.link.runId)).some((b) => b.id === g.link.runId)).toBe(false);
+    expect(((await call('GET', `/runs/${g.link.runId}/batches?all=1`)).body as any[]).find((b) => b.id === g.link.runId)?.ordered).toBe(3);
     expect((await call('POST', `/share-links/${g.link.code}/send`, { token: g.s.token })).status).toBe(409);
   });
 
@@ -82,6 +90,17 @@ describe('a group with its own bike', () => {
 });
 
 describe('canteen pickup time', () => {
+  it('needs no pickup point: the dish is collected where it is cooked', async () => {
+    const s = await login('9000010046'), { runId } = await open(s.token, { lane: 'L1' });
+    const run = (await call('GET', `/runs/${runId}`)).body;
+    const dishes = [...new Map(run.menu.filter((m: any) => m.kitchenType !== 'instamart' && !m.unavailable).map((m: any) => [m.kitchenId, m])).values()] as any[];
+    for (const dish of dishes) {
+      const q = await call('POST', '/orders/quote', { token: s.token, body: { runId, items: [{ menuItemId: dish.id, quantity: 1 }] } });
+      expect(q.status, JSON.stringify(q.body)).toBe(201);
+      expect(run.pickupPoints.find((p: any) => p.id === q.body.pickupPoint.id).kitchenId).toBe(dish.kitchenId);
+    }
+  });
+
   it('keeps the time the student chose', async () => {
     const s = await login('9000010045'), { runId } = await open(s.token, { lane: 'L1' });
     const run = (await call('GET', `/runs/${runId}`)).body, slot = run.slots.filter((x: any) => !x.full).at(-1);

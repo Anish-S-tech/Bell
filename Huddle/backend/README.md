@@ -78,7 +78,7 @@ The scheduler (`src/services/scheduler.service.ts`) runs every 30 s. Every step 
 |---|---|
 | Login | `POST /auth/otp/request`, `POST /auth/otp/verify` |
 | Browse | `GET /campuses`, `/campuses/:id`, `/campuses/:id/runs`, `/campuses/:id/snap?lane=L2&time=22:00`, `/runs/:id`, `/runs/:id/activity`, `/pickup-points/:id/last-bite` |
-| Account | `GET/PATCH /me`, `POST /me/college/email` and `/me/college/verify` (join by college email), `GET /me/orders`, `/me/orders/:id`, `/me/credits`, `/me/savings`, `/me/notifications` |
+| Account | `GET/PATCH /me`, `POST /me/college/email` and `/me/college/verify` (join by college email), `GET /me/orders`, `/me/orders/:id`, `/me/credits`, `/me/savings`, `/me/taste` (favourites and the college's most ordered), `/me/notifications` |
 | Order | `POST /orders/quote`, `POST /orders`, `POST /me/orders/:id/cancel` (until the cut-off), `POST /me/orders/:id/delegate`, `POST /me/orders/:id/leaving-now`, `POST /runs/:id/waitlist` |
 | Group | `POST /share-links`, `GET /share-links/:code` |
 | Collect | `POST /collect` (owner, or a friend with the delegate code), `POST /collect/group` (`{ bags: [{ bagCode, delegateCode }] }`), `POST /last-bite/:id/buy` |

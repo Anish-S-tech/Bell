@@ -4,7 +4,7 @@ import type { Lane } from './understand';
 // ---------- helpers ----------
 export const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
 export const esc = (s: string) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-export const rupees = (p: number) => `₹${(p / 100).toFixed(p % 100 ? 2 : 0)}`;
+export const rupees = (p: number) => `₹${(p / 100).toLocaleString('en-IN', { minimumFractionDigits: p % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 export const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const screen = $('#screen');
 export const NAME = 'Huddle';

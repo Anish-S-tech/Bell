@@ -83,7 +83,7 @@ async function main() {
   console.log('\n4. Quote, order and pay');
   const basket = { runId: night.id, items: [{ menuItemId: item('Egg bhurji bowl').id, quantity: 1 }, { menuItemId: item('Chicken 65 rice bowl').id, quantity: 1 }, { menuItemId: item('Chocolate brownie').id, quantity: 1 }] };
   const q = await call('POST', '/orders/quote', { token: a.token, body: basket });
-  check(`fee is 8% of the restaurant food only, capped: ${rupees(q.foodPaise)} food -> ${rupees(q.feePaise)} fee`, q.feePaise === Math.min(1500, Math.max(400, Math.round((5900 + 9900) * 0.08))), q);
+  check(`fee is 8% of the restaurant food only, capped: ${rupees(q.foodPaise)} food -> ${rupees(q.feePaise)} fee`, q.feePaise === Math.min(1500, Math.max(400, Math.round((5900 + 9900) * 0.0008) * 100)), q);
   check(`savings vs on-demand shown: ${rupees(q.youSavePaise)}`, q.youSavePaise === 2600 - q.feePaise);
   const created = await call('POST', '/orders', { token: a.token, body: basket });
   check(`order created, awaiting UPI payment (bag ${created.order.bagCode})`, created.order.status === 'pending_payment' && created.payment.providerOrderId);

@@ -83,6 +83,15 @@ export function lead(l: Lane) {
   const said = lanes[l].trigger ? d.find((m) => lanes[l].trigger!.includes(`${m.name} `)) : undefined;
   return said ?? d.find((m) => m.featured && m.category === 'meal') ?? d.find((m) => m.category === (l === 'L1' ? 'snack' : 'meal')) ?? d[0];
 }
+/** How often this student, and the whole college, ordered each dish. Counted from real orders. */
+const taste = { mine: new Map<string, number>(), all: new Map<string, number>() };
+export const loadTaste = async () => {
+  const t = await api<Record<'mine' | 'popular', { menuItemId: string; orders: number }[]>>('/me/taste');
+  taste.mine = new Map(t.mine.map((x) => [x.menuItemId, x.orders])); taste.all = new Map(t.popular.map((x) => [x.menuItemId, x.orders]));
+};
+export const myTimes = (id: string) => taste.mine.get(id) ?? 0;
+export const orderedBy = (id: string) => taste.all.get(id) ?? 0;
+export const byOrders = (a: MenuItem, b: MenuItem) => orderedBy(b.id) - orderedBy(a.id) || +b.featured - +a.featured;
 export const pointFor = (l: Lane, kitchenId?: string) => (l === 'L2' ? me?.pickupPoint : lanes[l].run?.pickupPoints.find((p) => p.kitchenId === kitchenId) ?? lanes[l].run?.pickupPoints[0]) ?? null;
 /** Where a kitchen is: inside the college or outside it, which block, how far. */
 export const placeOf = (kitchenId: string) => { for (const l of LANES) { const p = lanes[l].run?.places?.find((x) => x.id === kitchenId); if (p) return p; } return null; };

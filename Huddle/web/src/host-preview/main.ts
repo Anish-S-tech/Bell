@@ -17,7 +17,7 @@ import './huddle.css';
 import { $, esc, preload, toast } from './core';
 import { pic } from './pack';
 import { go, page, paint, render, spinner } from './shell';
-import { dishes, LANES, loadLane, loadMe, loadWeek, whenCompared } from './store';
+import { dishes, LANES, loadLane, loadMe, loadTaste, loadWeek, whenCompared } from './store';
 import { startStory } from './story';
 import { loadProducts, loadSwiggy } from './swiggy';
 
@@ -34,10 +34,10 @@ addEventListener('resize', fit);
   const was = page;
   fit(); paint(spinner);
   try { await loadMe(); } catch (e) { paint(`<div class="scr"><div class="body empty"><b>The backend isn't running</b><small>${esc((e as Error).message)}</small></div></div>`); return; }
-  const lanes = await Promise.allSettled([...LANES.map((l) => loadLane(l)), loadWeek()]);
+  const lanes = await Promise.allSettled([...LANES.map((l) => loadLane(l)), loadWeek(), loadTaste()]);
   lanes.forEach((r) => { if (r.status === 'rejected') toast((r.reason as Error).message); });
   await startStory(fit);
-  whenCompared(() => { if (page === 'lane/L2') render(); });
+  whenCompared(() => { if (page.startsWith('menu/L2')) render(); });
   go(was || 'lock/L2', true);
   preload(LANES.flatMap((l) => dishes(l).map((m) => pic(m.name, m.category))));
   await loadSwiggy().catch(() => undefined);

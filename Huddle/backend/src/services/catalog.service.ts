@@ -121,13 +121,14 @@ export class CatalogService {
   /**
    * The day's batches on this run's lane, for choosing a time: fixed ones, ones added for tonight's
    * menu, and extra ones opened because another filled. Counts only, never names.
+   * With `all`, also the ones whose orders have closed: the college's view of the whole day.
    */
-  async batches(runId: string) {
+  async batches(runId: string, all = false) {
     const now = this.clock.now();
     const run = await this.db.query.runs.findFirst({ where: eq(runs.id, runId) });
     if (!run) throw notFound('Run');
     const list = await this.db.select().from(runs).where(and(eq(runs.campusId, run.campusId), eq(runs.lane, run.lane), eq(runs.serviceDate, run.serviceDate), eq(runs.womenOnly, run.womenOnly),
-      inArray(runs.status, ['scheduled', 'open']), gt(runs.lockAt, now), or(ne(runs.kind, 'group'), eq(runs.id, run.id)))).orderBy(asc(runs.readyAt));
+      all ? ne(runs.status, 'cancelled') : and(inArray(runs.status, ['scheduled', 'open']), gt(runs.lockAt, now)), or(ne(runs.kind, 'group'), eq(runs.id, run.id)))).orderBy(asc(runs.readyAt));
     if (!list.length) return [];
     const bags = await this.db.select({ runId: orders.runId, bk: orders.batchKitchenId, n: sql<number>`count(*)::int` }).from(orders)
       .where(and(inArray(orders.runId, list.map((r) => r.id)), inArray(orders.status, [...LIVE_ORDER]))).groupBy(orders.runId, orders.batchKitchenId);

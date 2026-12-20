@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { Auth, Me, type Principal } from '../common/auth';
 import { isDevelopment } from '../common/env';
 import { conflict, notFound } from '../common/errors';
-import { DB } from '../common/tokens';
+import { CLOCK, Clock, DB } from '../common/tokens';
 import type { Db } from '../db/client';
 import { zUuid, parse } from '../common/validate';
 import { plateMode } from '../domain/plate';
@@ -35,7 +35,7 @@ type Step = { done: string; next: string | null };
 @Auth()
 export class DemoController {
   constructor(
-    @Inject(DB) private db: Db, private scheduler: SchedulerService,
+    @Inject(DB) private db: Db, @Inject(CLOCK) private clock: Clock, private scheduler: SchedulerService,
     private fulfilment: FulfilmentService, private dispatch: DispatchService, private oauth: McpOAuthProvider,
     private catalog: CatalogService, private ordersSvc: OrdersService, private payments: PaymentsService, private notify: NotifyService,
   ) {}
@@ -71,7 +71,7 @@ export class DemoController {
     if (fresh) await this.db.update(runMenuItems).set({ soldOut: false }).where(eq(runMenuItems.runId, run.id));
     const opened = run.status === 'scheduled';
     if (opened) {
-      await this.db.update(runs).set({ opensAt: new Date() }).where(eq(runs.id, run.id));
+      await this.db.update(runs).set({ opensAt: this.clock.now() }).where(eq(runs.id, run.id));
       await this.scheduler.openRuns();
     }
     const note = await this.db.query.notifications.findFirst({ where: and(eq(notifications.runId, run.id), eq(notifications.kind, 'run_open')) });
@@ -90,7 +90,7 @@ export class DemoController {
   async messWeek(@Me() p: Principal) {
     this.guard();
     const [u] = await this.db.select({ campusId: users.campusId, vending: campuses.vendingItems }).from(users).innerJoin(campuses, eq(campuses.id, users.campusId)).where(eq(users.id, p.id));
-    const today = istDate(new Date());
+    const today = istDate(this.clock.now());
     const days = (await messMenuBetween(this.db, u.campusId!, today, addDays(today, 6))).filter((d) => d.meal === 'dinner');
     return { vending: u.vending, days: days.map((d) => ({ weekday: isoWeekday(d.menuDate), dishes: d.dishes, menuFactor: d.menuFactor, mode: plateMode(d.menuFactor) })).sort((a, b) => a.weekday - b.weekday) };
   }
@@ -102,7 +102,7 @@ export class DemoController {
   private async findRun(campusId: string, lane: 'L1' | 'L2' | 'L3', runId?: string, weekday?: number) {
     const rows = await this.db.select({ run: runs, openOffset: runSchedules.openOffsetMin }).from(runs).leftJoin(runSchedules, eq(runSchedules.id, runs.scheduleId))
       // One asked for by name can be any batch. Otherwise: the night's main one, on a night whose batches can all still be ordered from.
-      .where(and(eq(runs.campusId, campusId), eq(runs.lane, lane), eq(runs.womenOnly, false), runId ? undefined : and(eq(runSchedules.examOnly, false), eq(runs.kind, 'fixed')), gt(runs.lockAt, new Date()), inArray(runs.status, ['open', 'scheduled']), runId ? eq(runs.id, runId) : undefined, weekday ? sql`extract(isodow from ${runs.serviceDate}) = ${weekday}` : undefined,
+      .where(and(eq(runs.campusId, campusId), eq(runs.lane, lane), eq(runs.womenOnly, false), runId ? undefined : and(eq(runSchedules.examOnly, false), eq(runs.kind, 'fixed')), gt(runs.lockAt, this.clock.now()), inArray(runs.status, ['open', 'scheduled']), runId ? eq(runs.id, runId) : undefined, weekday ? sql`extract(isodow from ${runs.serviceDate}) = ${weekday}` : undefined,
         runId ? undefined : sql`(select count(*) from ${orders} o where o.run_id = ${runs.id}) <= ${runs.capacity} - 10`,
         runId || lane !== 'L1' ? undefined : sql`exists (select 1 from ${runMenuItems} r join ${menuItems} m on m.id = r.menu_item_id join ${kitchens} k on k.id = m.kitchen_id where r.run_id = ${runs.id} and k.type = 'canteen')`,
         runId || lane !== 'L2' ? undefined : sql`not exists (select 1 from runs e where e.campus_id = ${runs.campusId} and e.service_date = ${runs.serviceDate} and e.lane = 'L2' and not e.women_only and e.kind in ('fixed', 'menu') and (e.lock_at <= now() or e.status not in ('open', 'scheduled')))`))
@@ -119,7 +119,7 @@ export class DemoController {
   @Post('join')
   async join(@Me() p: Principal, @Body() body: unknown) {
     this.guard();
-    const b = parse(z.object({ runId: zUuid, kitchenId: zUuid, code: z.string().max(12).optional(), count: z.number().int().min(1).max(8).default(1), fillTo: z.number().int().min(1).max(8).optional() }), body ?? {});
+    const b = parse(z.object({ runId: zUuid, kitchenId: zUuid, code: z.string().max(12).optional(), count: z.number().int().min(1).max(8).default(1), fillTo: z.number().int().min(1).max(8).optional(), spendPaise: z.number().int().min(100).max(200_000).optional() }), body ?? {});
     const meRow = (await this.db.query.users.findFirst({ where: eq(users.id, p.id) }))!;
     const detail = await this.catalog.runDetail(b.runId);
     const link = b.code ? await this.db.query.shareLinks.findFirst({ where: eq(shareLinks.code, b.code.toUpperCase()) }) : undefined;
@@ -128,7 +128,9 @@ export class DemoController {
       ?? detail.pickupPoints.find((x) => x.kitchenId === b.kitchenId)?.id ?? detail.pickupPoints[0]?.id;
     const menu = detail.menu.filter((m) => m.kitchenId === b.kitchenId && !m.unavailable);
     // Nothing under ₹40 rides alone, so a small sweet is bought in twos.
-    const enough = (paise: number) => (detail.lane === 'L2' ? Math.max(1, Math.ceil(4000 / paise)) : 1);
+    const enough = (paise: number) => Math.min(10, detail.lane === 'L2' ? Math.max(1, Math.ceil((b.spendPaise ?? 4000) / paise)) : 1);
+    // Someone ordering for a party picks mains, not ten sweets.
+    const picks = b.spendPaise ? [...menu].sort((x, y) => y.pricePaise - x.pricePaise).slice(0, 2) : menu;
     if (!menu.length || !pointId) throw conflict('nothing_to_order', 'This kitchen has nothing to order on this run');
     // "Fill to 8": only as many as the run still needs, so replays never overfill the bike.
     const [on] = await this.db.select({ n: sql<number>`count(*)::int` }).from(orders)
@@ -141,7 +143,7 @@ export class DemoController {
       .orderBy(users.phone).limit(want);
     const joined: { name: string | null; dish: string }[] = [];
     for (const [i, m] of mates.entries()) {
-      const dish = menu[(detail.placesLeft + i) % menu.length];
+      const dish = picks[(detail.placesLeft + i) % picks.length];
       const o = await this.ordersSvc.create(m.id, { runId: b.runId, handoverPointId: pointId, shareLinkCode: b.code, items: [{ menuItemId: dish.id, quantity: enough(dish.pricePaise) }] });
       await this.payments.capture(o.payment.providerOrderId, { payerPhone: m.phone ?? undefined });
       joined.push({ name: m.name, dish: dish.name });

@@ -94,7 +94,11 @@ export class OrdersService {
       if (shareLink.status !== 'open') throw conflict('link_closed', 'This group link is closed');
       if (shareLink.runId !== run.id) throw bad('link_run_mismatch', 'This group link is for a different run');
     }
-    const pointId = shareLink?.handoverPointId ?? input.handoverPointId ?? user.defaultHandoverPointId;
+    // Collected from the kitchen itself, there is only one counter it can be: nobody needs to be asked, and the saved desk is the hostel's.
+    const own = !shareLink && !input.handoverPointId && run.lane !== 'L2'
+      ? (await tx.select({ id: handoverPoints.id }).from(handoverPoints).innerJoin(menuItems, eq(menuItems.kitchenId, handoverPoints.kitchenId))
+        .where(and(eq(menuItems.id, input.items[0].menuItemId), eq(handoverPoints.campusId, run.campusId), eq(handoverPoints.active, true), inArray(handoverPoints.type, LANE_POINT_TYPES[run.lane] as (typeof handoverPoints.$inferSelect.type)[]))).limit(1))[0]?.id : undefined;
+    const pointId = shareLink?.handoverPointId ?? input.handoverPointId ?? own ?? user.defaultHandoverPointId;
     if (!pointId) throw bad('no_pickup_point', 'Choose a pickup point');
     const point = await tx.query.handoverPoints.findFirst({ where: eq(handoverPoints.id, pointId) });
     if (!point || !point.active || point.campusId !== run.campusId) throw bad('bad_pickup_point', 'That pickup point is not on this campus');

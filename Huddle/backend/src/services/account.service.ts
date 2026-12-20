@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, gte, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, ne, notInArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
-import { auditLogs, campuses, creditEntries, emailCodes, handoverPoints, joinCodeFailures, notifications, orders, staffRoles, users } from '../db/schema';
+import { auditLogs, campuses, creditEntries, emailCodes, handoverPoints, joinCodeFailures, notifications, orderItems, orders, runs, staffRoles, users } from '../db/schema';
 import { CLOCK, Clock, DB } from '../common/tokens';
 import { bad, forbidden, notFound, tooMany } from '../common/errors';
 import { EmailService } from '../common/email';
@@ -189,6 +189,26 @@ export class AccountService {
     const [[month], [all]] = await Promise.all([q(monthStart), q()]);
     const view = (r: typeof month) => ({ orders: r.orders, feesPaidPaise: r.paidFees, onDemandFeesPaise: r.onDemandFees, savedPaise: Math.max(0, r.onDemandFees - r.paidFees) });
     return { thisMonth: view(month), allTime: view(all) };
+  }
+
+  /**
+   * What to suggest: the dishes this student orders most, and what the college ordered most in the
+   * last 30 days. Counts of paid orders only; a dish needs three orders before the college sees it,
+   * so a count never points at one person.
+   */
+  async taste(userId: string) {
+    const paid = notInArray(orders.status, ['pending_payment', 'expired', 'refunded']), n = sql<number>`count(distinct ${orders.id})::int`;
+    const u = await this.db.query.users.findFirst({ where: eq(users.id, userId), columns: { campusId: true } });
+    const mine = await this.db.select({ menuItemId: orderItems.menuItemId, kitchenId: orderItems.kitchenId, orders: n })
+      .from(orderItems).innerJoin(orders, eq(orders.id, orderItems.orderId))
+      .where(and(eq(orders.userId, userId), paid)).groupBy(orderItems.menuItemId, orderItems.kitchenId)
+      .orderBy(desc(n), desc(sql`max(${orders.createdAt})`)).limit(30);
+    if (!u?.campusId) return { mine, popular: [] };
+    const popular = await this.db.select({ menuItemId: orderItems.menuItemId, kitchenId: orderItems.kitchenId, orders: n })
+      .from(orderItems).innerJoin(orders, eq(orders.id, orderItems.orderId)).innerJoin(runs, eq(runs.id, orders.runId))
+      .where(and(eq(runs.campusId, u.campusId), paid, gte(orders.createdAt, addMin(this.clock.now(), -30 * 24 * 60))))
+      .groupBy(orderItems.menuItemId, orderItems.kitchenId).having(sql`count(distinct ${orders.id}) >= 3`).orderBy(desc(n), orderItems.menuItemId);
+    return { mine, popular };
   }
 
   async notifications(userId: string) {

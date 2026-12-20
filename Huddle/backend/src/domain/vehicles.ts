@@ -5,8 +5,14 @@
  */
 export const BIKE_CAPACITY = 8;
 
-/** A group this big fills a bike, so it can have one to itself instead of waiting for the hostel's batch. */
-export const OWN_BIKE_MIN = BIKE_CAPACITY;
+/**
+ * What a group spends on food to get a bike to itself, instead of waiting for the hostel's batch.
+ * Money, not people: three friends with a party order pay for a trip as well as eight with fried rice.
+ * The same food value as a full bike of ₹150 biryanis.
+ */
+export const OWN_BIKE_PAISE = BIKE_CAPACITY * 15_000;
+/** The most bags one group can send: two bikes' worth. */
+export const OWN_BIKE_MAX_BAGS = BIKE_CAPACITY * 2;
 
 export function planVehicles(orderCount: number): { vehicleType: 'bike'; orderCount: number }[] {
   if (orderCount <= 0) return [];

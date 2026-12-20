@@ -29,9 +29,9 @@ export function go(p: string, replace = false, move?: Move) {
   if (p === 'hub') { p = 'lane/L2'; if (kind(page) !== 'lane') move ??= 'fade'; }
   if (p !== page) {
     // "Add more" from the cart returns to the menu it came from: that is going back, not deeper.
-    // Inside and outside are two sides of one screen, so switching is never "back" and never adds a step to it.
+    // The three ways are sides of one screen, so switching is never "back" and never adds a step to it.
     const sides = kind(page) === 'lane' && kind(p) === 'lane', returns = !replace && !sides && trail[trail.length - 1] === p && !TABS.includes(kind(p));
-    side = sides && (page === 'lane/L1') !== (p === 'lane/L1') ? (p === 'lane/L1' ? -1 : 1) : 0;
+    side = sides ? Math.sign(ACROSS.indexOf(p) - ACROSS.indexOf(page)) : 0;
     places.set(page, screen.querySelector('.body')?.scrollTop ?? 0);
     entering = move ?? (returns ? 'back' : moveTo(p));
     // The kitchen, the rider and the others are other people: the student's Back never leads to them.
@@ -47,8 +47,10 @@ export function back() {
   if (ROLES.includes(kind(page))) { go(sessionStorage.getItem('huddle.student') ?? 'home', true, 'fade'); return; }
   let p = trail.pop();
   if (kind(page) === 'group' && p === 'cart') { go(p, true, 'back'); return; }
-  while (p && /^(cart|scart|imcart|group|lock)/.test(p)) p = trail.pop();
-  go(p && p !== page ? p : 'home', true, 'back');
+  // One restaurant's menu always goes back to the list of them, or to the search that found it.
+  const menu = kind(page) === 'menu';
+  while (p && (/^(cart|scart|imcart|group|lock|end)/.test(p) || menu && (kind(p) === 'menu' || p === page))) p = trail.pop();
+  go(p && p !== page && (!menu || ['lane', 'search'].includes(kind(p))) ? p : menu ? `lane/${page.split('/')[1]}` : 'home', true, 'back');
 }
 /** Moves something that has left the screen onto its own layer, plays its exit, and drops it. */
 function ghost(el: Element, c: string) {
@@ -63,7 +65,8 @@ function ghost(el: Element, c: string) {
 /** Closes a sheet or a scanner the way it came. */
 export function dismiss(el: Element) { if (el.parentElement === screen) ghost(el, 'over out'); else el.remove(); }
 let movingT = 0;
-/** Inside college is on the left, outside on the right: the menu comes in from the side that was tapped. */
+/** Three ways side by side: pick up inside, a bike to the hostel, eat there. The list comes in from the side that was tapped. */
+const ACROSS = ['lane/L1', 'lane/L2', 'lane/L3'];
 let side = 0;
 /** Both menus are on screen for the move, fully solid, so nothing fades or goes blank. */
 function swipe(old: Element, next: Element, dir: number) {
@@ -111,7 +114,7 @@ export function paint(html: string) {
 export function render() {
   stopFn?.(); stopFn = null;
   const [name, ...rest] = page.split('/');
-  $('#statusbar').classList.toggle('light', ['lock', 'kitchen', 'college'].includes(name));
+  $('#statusbar').classList.toggle('light', ['lock', 'kitchen', 'college', 'end'].includes(name));
   (routes[name] ?? routes.home)(rest.join('/'));
 }
 /** The shape of what is coming, as Swiggy shows it, instead of a wheel. */

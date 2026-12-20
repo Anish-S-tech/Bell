@@ -179,24 +179,29 @@ route('college', async () => {
       fetch(`/campuses/${c.campusId}`).then((r) => r.json()) as Promise<{ lanes: { lane: Lane; enabled: boolean }[] }>,
       week.length ? null : loadWeek(),
     ]);
+    // The night of the order being followed, until somebody asks for a busy one.
+    const run = rushed !== (S.orders.L2 ?? '') && active('L2') && live.L2!.status !== 'open' ? live.L2!.runId : null;
+    const bikes = run ? await fetch(`/runs/${run}/batches?all=1`).then((r) => r.json()).catch(() => lanes.L2.batches) as Batch[] : lanes.L2.batches;
     if (page !== 'college') return;
     seen('ledger');
     const top = Math.max(1, ...pts.map((p) => p.orders)), num = (v: string, t: string) => `<span><b>${v}</b><small>${t}</small></span>`;
     put(`<div class="scr crew col"><header class="kds-h"><b>Kaveri Institute</b><span>College console</span></header><div class="body col-g">
       <section><h2>What students can use</h2>${LANES.map((l) => { const on = camp.lanes.find((x) => x.lane === l)?.enabled; return `<div class="k-item"><span class="way-ic">${WAY[l].icon}</span><span class="grow"><b>${WHAT[l]}</b><small>${on ? 'On' : 'Off. Students cannot order this way'}</small></span><button class="sw ${on ? 'on' : ''}" role="switch" aria-checked="${!!on}" aria-label="${WHAT[l]}" data-act="lane-sw" data-lane="${l}" data-on="${on ? 0 : 1}" data-campus="${c.campusId}" data-phone="${c.phone}"><i></i></button></div>`; }).join('')}
-        <h2 id="night">Bikes tonight${lanes.L2.batches.length ? `<button class="alt sm" data-act="rush" ${rushing ? 'disabled' : ''}>${rushing ? 'Orders coming in…' : 'Make it a busy night'}</button>` : ''}</h2><div class="bts">${lanes.L2.batches.map((b) => `<span class="${b.kind}"><b>${at(b.readyAt)}</b><small>${b.ordered} of ${b.capacity} bags</small><i><u style="width:${Math.min(100, Math.round((b.ordered / b.capacity) * 100))}%"></u></i><em>${WHYB[b.kind]}</em></span>`).join('')}</div>
+        <h2 id="night">Bikes tonight${lanes.L2.batches.length ? `<button class="alt sm" data-act="rush" ${rushing ? 'disabled' : ''}>${rushing ? 'Orders coming in…' : 'Make it a busy night'}</button>` : ''}</h2><div class="bts">${bikes.map((b) => `<span class="${b.kind}"><b>${at(b.readyAt)}</b><small>${b.ordered} of ${b.capacity} bags</small><i><u style="width:${Math.min(100, Math.round((b.ordered / b.capacity) * 100))}%"></u></i><em>${WHYB[b.kind]}</em></span>`).join('')}</div>
         <h2>This month</h2><div class="nums">${num(String(m.delivered), 'orders')}${num(m.onTime.pct === null ? '—' : `${m.onTime.pct}%`, 'on time')}${num(`${m.foodAge.avg_minutes} min`, 'sealed to desk')}${num(rupees(m.payouts.attendantPaise), 'to desk staff')}</div></section>
       <section><h2>Mess dinner, and what Huddle sells that night</h2><div class="wk">${week.map((w) => `<button data-act="night" data-n="${w.weekday}"><b>${DAYS[w.weekday]}</b><span>${esc(w.dishes.split(',')[0])}</span><em class="${w.mode}">${SELLS[w.mode]}</em><i>›</i></button>`).join('')}</div>
         <h2>Where students collect</h2>${pts.filter((p) => p.orders).slice(0, 5).map((p) => `<div class="bar"><span>${esc(p.name)}</span><i><u style="width:${Math.round((p.orders / top) * 100)}%"></u></i><b>${p.orders}</b></div>`).join('')}</section></div></div>`);
   } catch (e) { oops('College', e); }
 });
-const WHYB: Record<Batch['kind'], string> = { fixed: 'Fixed time', menu: 'Dinner is skipped', extra: 'Opened when full', group: 'One group' };
+const WHYB: Record<Batch['kind'], string> = { fixed: 'Every night', menu: 'Dinner is skipped', extra: 'Opened when full', group: 'One group' };
 let rushing = false;
-export const showNight = () => window.setTimeout(() => screen.querySelector('#night')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 900);
+/** The order that was being followed when somebody asked for a busy night; a later order shows its own night again. */
+let rushed: string | null = null;
+export const showNight = () => { rushed = S.orders.L2 ?? ''; window.setTimeout(() => screen.querySelector('#night')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 900); };
 /** Orders pour in for real until the batch students are on is 80% full. Huddle's scheduler answers with another. */
 act('rush', async () => {
   const id = lanes.L2.run?.kind === 'group' ? null : lanes.L2.run?.id; if (!id || rushing) return;
-  rushing = true; render();
+  rushing = true; rushed = S.orders.L2 ?? ''; render();
   try {
     const r = await api<{ joined: number; extra: number }>(`${DEMO}/rush`, 'POST', { runId: id });
     arch.flow(['app-api', 'pay-api'], 'Busy night', `${r.joined} students paid; the scheduler opened ${r.extra || 'no'} more`);

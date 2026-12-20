@@ -194,7 +194,8 @@ async function orderable() {
   for (const run of runs.filter((r) => r.canOrder && !r.womenOnly)) {
     const detail = (await call('GET', `/runs/${run.id}`)).body;
     const dish = detail.menu.find((m: any) => !m.unavailable && m.pricePaise >= 4000 && m.temperature !== 'frozen' && m.kitchenType !== 'instamart');
-    if (dish && detail.pickupPoints.length) return { run, detail, dish };
+    const point = dish && (detail.pickupPoints.find((p: any) => p.kitchenId === dish.kitchenId) ?? detail.pickupPoints.find((p: any) => !p.kitchenId)); // a canteen counter serves only its own food
+    if (point) return { run, detail, dish, point };
   }
   return null;
 }
@@ -261,7 +262,7 @@ describe('Ordering: confirm, pay in the app, follow it live', () => {
     session = init.headers.get('mcp-session-id')!; await init.text();
     await post({ method: 'notifications/initialized' });
     const points = await callJson(await connect(tok.access_token).then((c) => { open.push(c); return c; }), 'run_menu', { run_id: o.run.id });
-    const r = await post({ id: 2, method: 'tools/call', params: { name: 'place_order', arguments: { run_id: o.run.id, items: [{ menu_item_id: o.dish.id, quantity: 1 }], pickup_point_id: points.data.pickupPoints[0].id } } });
+    const r = await post({ id: 2, method: 'tools/call', params: { name: 'place_order', arguments: { run_id: o.run.id, items: [{ menu_item_id: o.dish.id, quantity: 1 }], pickup_point_id: o.point.id } } });
     let seen = '', asked = false;
     for await (const chunk of r.body!.pipeThrough(new TextDecoderStream()) as any) {
       seen += chunk;
@@ -278,7 +279,7 @@ describe('Ordering: confirm, pay in the app, follow it live', () => {
     const s = await newStudent(w, 'MCP No-elicit');
     const c = await connect((await signInFresh(s.user.phone)).access_token);
     open.push(c);
-    const args = { run_id: o.run.id, items: [{ menu_item_id: o.dish.id, quantity: 1 }], pickup_point_id: o.detail.pickupPoints[0].id };
+    const args = { run_id: o.run.id, items: [{ menu_item_id: o.dish.id, quantity: 1 }], pickup_point_id: o.point.id };
     const first = await callJson(c, 'place_order', args);
     expect(first.data.error.code).toBe('confirmation_needed');
     const wrong = await callJson(c, 'place_order', { ...args, confirm_total_paise: 1 });
@@ -373,7 +374,7 @@ describe('Mess menu tools', () => {
     c.answer = () => ({ confirm: true });
     const yes = await callJson(c, 'save_mess_menu', { days: [{ menu_date: TEST_MENU_DATE, meal: 'dinner', dishes: 'MCP test upma, sambar' }] });
     expect(yes.data.saved).toBe(1);
-    const audit = await db.execute(sql`select count(*)::int n from audit_logs where action = 'put' and entity_type = 'mess_menu' and occurred_at > now() - interval '1 minute'`);
+    const audit = await db.execute(sql`select count(*)::int n from audit_logs where action = 'put' and entity_type = 'mess_menu' and occurred_at > now() + ${Number(process.env.BELL_CLOCK_SHIFT_MIN ?? 0)} * interval '1 minute' - interval '1 minute'`);
     expect((audit.rows[0] as any).n).toBeGreaterThan(0);
   });
 

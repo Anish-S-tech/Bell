@@ -98,8 +98,12 @@ function next(): string | (() => unknown) | null {
     case 'lock': return '.lk-n';
     case 'home': return q('.live') ?? '.tile.hd';
     case 'lane': {
+      if (cartCount() && cart.lane === arg) return '.cartbar';
+      const k = leadKitchen(arg as Lane); return k ? `.rs[data-go="menu/${arg}/${k}"]` : null;
+    }
+    case 'menu': {
       const x = arg as Lane, star = extras(x).find((m) => /energy/i.test(m.name)), d = lead(x) ?? star;
-      if (!cartCount() && combos(x).length) return '[data-act="combo"]';
+      if (!cartCount() && q('[data-act="combo"]')) return '[data-act="combo"]';
       if (!(cartCount() && cart.lane === x)) return d ? `[data-act="inc"][data-id="${d.id}"]` : null;
       if (x === 'L2' && star && !cartLines().some((y) => y.m.kitchenType === 'instamart')) return `.plus[data-id="${star.id}"]`;
       return '.cartbar';
@@ -114,7 +118,7 @@ function next(): string | (() => unknown) | null {
       if (st === 'at_handover') return q('[data-act="scan"]');
       if (st === 'pending_payment') return '[data-act="pay-held"]';
       const after = LANES[LANES.indexOf(l) + 1];
-      return !play ? null : after ? () => startLane(after) : () => { play = false; draw(); };
+      return !play ? null : after ? () => startLane(after) : () => { play = false; go('end'); };
     }
     case 'kitchen':
       if (!mine || st === 'open') return q('[data-act="k-ff"]') ?? (play ? () => toRole('student') : null);
@@ -139,6 +143,9 @@ async function tap(sel: string) {
 const startLane = (l: Lane) => { S.lane = l; save(); go(active(l) ? `track/${S.orders[l]}` : `lock/${l}`); };
 
 // ---------- everything the plan promised, each one tap away ----------
+/** The restaurant a story starts at: the one with the pair, or the dish the message named. */
+const leadKitchen = (l: Lane) => combos(l)[0]?.items[0].kitchenId ?? lead(l)?.kitchenId;
+const menuOf = (l: Lane) => { const k = leadKitchen(l); go(k ? `menu/${l}/${k}` : `lane/${l}`); };
 const dinner = async () => { if (sidesOnly('L2')) { S.night = 0; save(); clearCart(); await loadLane('L2', null); } };
 /** A group with its own bike, up to the point where the host pays. */
 async function ownBike() {
@@ -155,45 +162,58 @@ const orderNow = async (l: Lane, until: string[] = ['open']) => {
 async function withCart(l: Lane) {
   if (l === 'L2') { await dinner(); if (cartLines().some((x) => x.m.kitchenType === 'instamart')) clearCart(); }
   if (cart.lane !== l) clearCart();
-  S.lane = l; save(); go(`lane/${l}`);
+  S.lane = l; save(); { const k = lead(l)?.kitchenId; go(k ? `menu/${l}/${k}` : `lane/${l}`); }
   if (!(cartCount() && cart.lane === l)) { const d = lead(l); if (d) { await wait(350); await tap(`.add[data-id="${d.id}"]`); } }
   await wait(250); go('cart');
 }
 const track = (l: Lane) => go(`track/${S.orders[l]}`);
-const PLAN: [string, string, string, () => unknown][] = [
-  ['trigger', 'The message', 'One push, when dinner is on their mind', () => startFresh('L2')],
-  ['plate', 'Follows the college menu', 'Biryani night: only what goes with it', () => night(7)],
-  ['batches', 'Upma Thursday: one more bike', 'The college menu decides how many', async () => { await night(4); }],
-  ['extra', 'A busy night', 'A bike fills up, another one opens', async () => { await dinner(); go('college'); showNight(); }],
-  ['L2', 'Biryani + energy drink', 'Two counters, one order, one bike', async () => { await dinner(); S.lane = 'L2'; go('lane/L2'); }],
-  ['packs', 'Instamart on the run', 'Energy drink ₹89, not ₹100', async () => { S.lane = 'L2'; clearCart(); go('lane/L2'); await wait(400); const m = extras('L2').find((x) => /energy/i.test(x.name)); if (m) await tap(`.plus[data-id="${m.id}"]`); await wait(300); go('cart'); }],
-  ['L1', 'Inside college', 'Canteen, tiffin stall, bakery. No queue', () => { S.lane = 'L1'; go('lane/L1'); }],
-  ['slots', 'Five-minute slots', 'A limit on each, so it never jams', () => withCart('L1')],
-  ['L3', 'Walk in to a restaurant', 'No rider, no fee', () => { S.lane = 'L3'; go('lane/L3'); }],
-  ['leave', '"I\'m leaving"', 'Food finishes as you arrive', async () => { await orderNow('L3'); track('L3'); }],
-  ['now', 'Order now, unchanged', 'Both prices, side by side', () => withCart('L2')],
-  ['group', 'Share the hostel bike', 'Five friends in, host fee ₹0', async () => { await withCart('L2'); await wait(700); go('group'); }],
-  ['own', 'A bike of our own', 'Eight friends, or ride with the hostel', ownBike],
-  ['sheet', 'One list for the kitchen', 'Cook, seal, hand over', async () => { await orderNow('L2', ['locked']); go('kitchen'); }],
-  ['late', 'A kitchen runs late', 'Everyone told, ₹20 each', async () => { await orderNow('L2', ['locked']); go('kitchen'); await wait(700); await late(); }],
-  ['bike', 'One bike, many orders', 'Accept, scan, ride, photo', async () => { await orderNow('L2', ['locked']); go('rider'); }],
-  ['friend', 'Send a friend', 'A code that works once', async () => { await orderNow('L2', ['open', 'locked', 'packed', 'in_transit']); track('L2'); await wait(900); await tap('[data-act="friend"]'); }],
-  ['cancel', 'Cancel for free', 'Until orders close', async () => { await orderNow('L2'); track('L2'); await wait(900); await tap('[data-act="cancel"]'); }],
-  ['bite', 'Last-Bite', 'Unclaimed bags at half price', () => go('lane/L2')],
-  ['switch', 'The college decides', 'Turn any of it off in one tap', () => go('college')],
-  ['ledger', 'The monthly record', 'On time, food age, payouts', () => go('college')],
-  ['ask', 'Ask, over MCP', 'Say it, confirm it, pay', () => go('ask')],
-  ['connect', 'Connect an AI assistant', 'OAuth sign-in, asks before ordering', () => go('ai')],
-  ['profile', 'Your name, your desk', 'Edit it any time', () => go('profile')],
-  ['savings', 'What it saved', 'Against on-demand fees', () => go('account')],
+type Part = [string, string, string, () => unknown];
+const GROUPS: [string, Part[]][] = [
+  ['Order', [
+    ['trigger', 'The message', 'One push, when dinner is on their mind', () => startFresh('L2')],
+    ['L2', 'Biryani + energy drink', 'Restaurant and Instamart, one order', async () => { await dinner(); S.lane = 'L2'; menuOf('L2'); }],
+    ['taste', 'Your favourites first', 'Counted from real orders', async () => { await dinner(); S.lane = 'L2'; go('lane/L2'); }],
+    ['now', 'Order now, unchanged', 'Both prices, side by side', () => withCart('L2')],
+  ]],
+  ['Three ways', [
+    ['L1', 'Inside college, no queue', 'Five-minute slots at the canteen', () => withCart('L1')],
+    ['L3', 'Walk in to a restaurant', 'No rider, no fee', () => { S.lane = 'L3'; go('lane/L3'); }],
+    ['leave', '"I\'m leaving"', 'Food finishes as you arrive', async () => { await orderNow('L3'); track('L3'); }],
+  ]],
+  ['Together', [
+    ['group', 'Share the hostel bike', 'Five friends in, host fee ₹0', async () => { await withCart('L2'); await wait(700); go('group'); }],
+    ['own', 'A bike of our own', '₹1,200 of food between friends earns it', ownBike],
+  ]],
+  ['The college menu decides', [
+    ['plate', 'Follows the college menu', 'Biryani night: only what goes with it', () => night(7)],
+    ['batches', 'Upma Thursday: one more bike', 'The college menu decides how many', async () => { await night(4); }],
+    ['extra', 'A busy night', 'A bike fills up, another one opens', async () => { await dinner(); go('college'); showNight(); }],
+  ]],
+  ['Cook once, ride once', [
+    ['sheet', 'One list for the kitchen', 'Cook, seal, hand over', async () => { await orderNow('L2', ['locked']); go('kitchen'); }],
+    ['bike', 'One bike, many orders', 'Accept, scan, ride, photo', async () => { await orderNow('L2', ['locked']); go('rider'); }],
+    ['late', 'A kitchen runs late', 'Everyone told, ₹20 each', async () => { await orderNow('L2', ['locked']); go('kitchen'); await wait(700); await late(); }],
+  ]],
+  ['When plans change', [
+    ['friend', 'Send a friend', 'A code that works once', async () => { await orderNow('L2', ['open', 'locked', 'packed', 'in_transit']); track('L2'); await wait(900); await tap('[data-act="friend"]'); }],
+    ['cancel', 'Cancel for free', 'Until orders close', async () => { await orderNow('L2'); track('L2'); await wait(900); await tap('[data-act="cancel"]'); }],
+    ['bite', 'Last-Bite', 'Unclaimed bags at half price', () => go('lane/L2')],
+  ]],
+  ['College and AI', [
+    ['switch', 'The college decides', 'Turn any of it off in one tap', () => go('college')],
+    ['ledger', 'The monthly record', 'On time, food age, payouts', () => go('college')],
+    ['ask', 'Ask, over MCP', 'Say it, confirm it, pay', () => go('ask')],
+    ['connect', 'Connect an AI assistant', 'OAuth sign-in, asks before ordering', () => go('ai')],
+  ]],
 ];
+const PLAN = GROUPS.flatMap(([, parts]) => parts);
 function startFresh(l: Lane) { S.lane = l; save(); go(`lock/${l}`); }
 
 // ---------- drawing ----------
 const set = (id: string, html: string) => { const el = $(id); if (el.dataset.was !== html) { el.innerHTML = html; el.dataset.was = html; } };
 /** The time on the phone: where the order in view is in its run, on that run's own timetable. */
 function clock() {
-  const [name, arg] = page.split('/'), shopping = ['lock', 'lane', 'cart', 'group'].includes(name), l = (shopping && arg ? arg : name === 'rider' ? 'L2' : S.lane) as Lane;
+  const [name, arg] = page.split('/'), shopping = ['lock', 'lane', 'menu', 'cart', 'group'].includes(name), l = (shopping && arg ? arg : name === 'rider' ? 'L2' : S.lane) as Lane;
   const tt = (shopping ? null : S.orders[l] && S.times[l]) || lanes[l].tt, st = shopping ? undefined : live[l]?.status;
   if (!tt) return '9:41';
   const start = phoneNow(l, tt)!;
@@ -205,7 +225,7 @@ function draw() {
   const who = OTHERS.includes(page) ? page : 'student', work = { kitchen: LANES.some((l) => live[l]?.status === 'locked' && active(l)), rider: active('L2') && ['locked', 'packed', 'in_transit'].includes(live.L2!.status) } as Record<string, boolean>;
   set('#who', ROLES.map(([id, n]) => `<button data-who="${id}" class="${who === id ? 'on' : ''}" aria-pressed="${who === id}">${n}${work[id] ? '<i class="dot" aria-label="has work"></i>' : ''}</button>`).join(''));
   $('#play').textContent = play ? 'Pause' : 'Play';
-  set('#planList', PLAN.map(([id, t, d], i) => `<li class="${S.seen.includes(id) ? 'ok' : ''}"><i>${S.seen.includes(id) ? '✓' : ''}</i><span><b>${t}</b><small>${d}</small></span><button data-plan="${i}">Show me</button></li>`).join(''));
+  set('#planList', GROUPS.map(([g, parts]) => `<li class="pl-h">${g}</li>${parts.map((x) => { const [id, t, d] = x, i = PLAN.indexOf(x); return `<li class="${S.seen.includes(id) ? 'ok' : ''}"><i>${S.seen.includes(id) ? '✓' : ''}</i><span><b>${t}</b><small>${d}</small></span><button data-plan="${i}">Show me</button></li>`; }).join('')}`).join(''));
   $('#planCount').textContent = `${PLAN.filter(([id]) => S.seen.includes(id)).length} of ${PLAN.length} seen`;
   // A soft ring on the next thing to tap.
   const n = next(), el = typeof n === 'string' ? find(n) : undefined;

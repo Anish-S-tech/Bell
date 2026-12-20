@@ -12,7 +12,7 @@ import { forecastOrders } from '../domain/forecast';
 import { type Plate, plateFor, REPLACE_AT } from '../domain/plate';
 import { conflict, notFound } from '../common/errors';
 import { buildRunMessage, validateMessage } from '../domain/triggers';
-import { FOOD_AGE_MAX_MIN, OWN_BIKE_MIN, planVehicles } from '../domain/vehicles';
+import { FOOD_AGE_MAX_MIN, OWN_BIKE_PAISE, planVehicles } from '../domain/vehicles';
 import { addDays, addMin, istAt, istClock, istDate, isoWeekday, istHour, rupees } from '../domain/time';
 import { CatalogService, LANE_POINT_TYPES } from './catalog.service';
 import { NotifyService } from './notify.service';
@@ -314,15 +314,15 @@ export class SchedulerService implements OnApplicationBootstrap, OnApplicationSh
     if (run.status !== 'open') throw conflict('run_closed', 'This bike has already been sent');
     return { link, run };
   }
-  private async paidBags(tx: Tx, runId: string) {
-    const [r] = await tx.select({ n: sql<number>`count(*)::int` }).from(orders).where(and(eq(orders.runId, runId), eq(orders.status, 'open')));
-    return r.n;
+  private async paid(tx: Tx, runId: string) {
+    const [r] = await tx.select({ bags: sql<number>`count(*)::int`, foodPaise: sql<number>`coalesce(sum(${orders.foodPaise}), 0)::int` }).from(orders).where(and(eq(orders.runId, runId), eq(orders.status, 'open')));
+    return r;
   }
 
   /** Enough of them have paid: the list goes to the kitchen now, without waiting for anyone else. */
   async sendGroup(userId: string, code: string) {
-    const { run } = await this.ownGroup(this.db, userId, code), bags = await this.paidBags(this.db, run.id);
-    if (bags < OWN_BIKE_MIN) throw conflict('group_small', `${OWN_BIKE_MIN - bags} more for your own bike`);
+    const { run } = await this.ownGroup(this.db, userId, code), { bags, foodPaise } = await this.paid(this.db, run.id);
+    if (foodPaise < OWN_BIKE_PAISE) throw conflict('group_small', `₹${Math.ceil((OWN_BIKE_PAISE - foodPaise) / 100)} more for your own bike`);
     await this.lockRun(run.id);
     await this.dispatch.requestJobs(50);
     return { runId: run.id, bags, bikes: planVehicles(bags).length, readyAt: run.readyAt };
@@ -375,7 +375,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnApplicationSh
       const run = (await tx.query.runs.findFirst({ where: eq(runs.id, runId) }))!;
       if (run.status !== 'open') return;
       // Too few for a bike of their own: they ride with the hostel's batch, as the host was told they would.
-      if (run.kind === 'group' && (await this.paidBags(tx, run.id)) < OWN_BIKE_MIN && (await this.joinParent(tx, run))) return;
+      if (run.kind === 'group' && (await this.paid(tx, run.id)).foodPaise < OWN_BIKE_PAISE && (await this.joinParent(tx, run))) return;
       // Unpaid orders lose their place at the cut-off.
       const unpaid = await tx.update(orders).set({ status: 'expired' }).where(and(eq(orders.runId, run.id), eq(orders.status, 'pending_payment'))).returning({ id: orders.id });
       if (unpaid.length) await tx.delete(creditEntries).where(and(inArray(creditEntries.orderId, unpaid.map((u) => u.id)), eq(creditEntries.reason, 'redeemed')));
