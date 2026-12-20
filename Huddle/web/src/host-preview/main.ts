@@ -14,11 +14,12 @@
  */
 import './preview.css';
 import './huddle.css';
-import { $, esc, toast } from './core';
+import { $, esc, preload, toast } from './core';
+import { pic } from './pack';
 import { go, page, paint, render, spinner } from './shell';
-import { LANES, loadLane, loadMe, loadWeek } from './store';
+import { dishes, LANES, loadLane, loadMe, loadWeek, whenCompared } from './store';
 import { startStory } from './story';
-import { loadSwiggy } from './swiggy';
+import { loadProducts, loadSwiggy } from './swiggy';
 
 /** The kitchen and the college work on a tablet when there is room for one; everyone else is on a phone. */
 function fit() {
@@ -36,7 +37,10 @@ addEventListener('resize', fit);
   const lanes = await Promise.allSettled([...LANES.map((l) => loadLane(l)), loadWeek()]);
   lanes.forEach((r) => { if (r.status === 'rejected') toast((r.reason as Error).message); });
   await startStory(fit);
+  whenCompared(() => { if (page === 'lane/L2') render(); });
   go(was || 'lock/L2', true);
+  preload(LANES.flatMap((l) => dishes(l).map((m) => pic(m.name, m.category))));
   await loadSwiggy().catch(() => undefined);
   if (['home', 'food'].includes(page)) render();
+  void loadProducts().catch(() => undefined);
 })();

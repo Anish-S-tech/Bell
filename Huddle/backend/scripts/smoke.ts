@@ -58,11 +58,18 @@ async function main() {
 
   console.log('\n2. Browse tonight');
   const runs = await call('GET', `/campuses/${kit.id}/runs?lane=L2`);
-  const night = runs.find((r: any) => r.name === 'Night run' && r.canOrder);
+  let night = runs.find((r: any) => r.name === 'Night run' && r.canOrder);
   check('tonight\'s night run is open with places left', night && night.placesLeft > 0, runs);
   const snap = await call('GET', `/campuses/${kit.id}/snap?lane=L2&time=22:00`);
   check('time-snap puts 22:00 on a run', !!snap.run, snap);
-  const detail = await call('GET', `/runs/${night.id}`);
+  let detail = await call('GET', `/runs/${night.id}`);
+  if (!detail.menu.some((m: any) => m.name === 'Egg bhurji bowl')) {
+    // Biryani night at the college: the run leaves full dinners out. The rest needs an ordinary night, so open Monday's.
+    check('on the college\'s biryani night the run sells no full dinners', detail.menu.every((m: any) => m.category !== 'meal'), detail.menu);
+    const monday = await call('POST', '/integration/v1/dev/demo/open-run', { token: a.token, body: { lane: 'L2', weekday: 1 } });
+    night = { ...night, id: monday.runId };
+    detail = await call('GET', `/runs/${night.id}`);
+  }
   const item = (n: string) => detail.menu.find((m: any) => m.name === n);
   check('run menu has desserts and Instamart, and nothing the vending machine sells', item('Gulab jamun (2)') && item('Iced coffee') && !item('Potato chips'));
   check('night run carries hot or ambient restaurant food only (a Swiggy hot bag, no cold boxes)', detail.menu.filter((m: any) => m.kitchenType !== 'instamart').every((m: any) => ['hot', 'ambient'].includes(m.temperature)));

@@ -22,7 +22,15 @@ export interface TriggerInput {
   topDish?: string | null;
 }
 
-export type TriggerRule = 'replacement_meals' | 'desserts_and_drinks' | 'exam_late_run' | 'month_end_bowls' | 'pickup_point_activity' | 'weekend_outing' | 'default';
+export type TriggerRule = 'meal_and_drink' | 'replacement_meals' | 'desserts_and_drinks' | 'exam_late_run' | 'month_end_bowls' | 'pickup_point_activity' | 'weekend_outing' | 'default';
+
+/** Biryani and something cold, from two counters in one order: the pair a hostel run is for. Null when the run lacks either. */
+function pair(i: TriggerInput) {
+  if (i.lane !== 'L2') return null;
+  const meals = i.items.filter((x) => x.category === 'meal' && /biryani/i.test(x.name)), meal = meals.find((x) => /chicken/i.test(x.name)) ?? meals[0];
+  const drink = i.items.filter((x) => x.category === 'drink').sort((a, b) => b.pricePaise - a.pricePaise)[0];
+  return meal && drink ? [meal, drink] : null;
+}
 
 export function pickRule(i: TriggerInput): TriggerRule {
   if (i.lane === 'L3') return 'weekend_outing';
@@ -30,6 +38,7 @@ export function pickRule(i: TriggerInput): TriggerRule {
   const h = istHour(i.readyAt);
   // A dinner students like is still eaten in exam week; the 12:15 AM run is about studying, not dinner.
   const covered = i.menuFactor <= ALONGSIDE_AT;
+  if (!covered && pair(i)) return 'meal_and_drink';
   if (i.examWeek && (h < 5 || (h >= 18 && !covered))) return 'exam_late_run';
   if (i.menuFactor >= REPLACE_AT) return 'replacement_meals';
   if (covered) return 'desserts_and_drinks';
@@ -53,6 +62,9 @@ export function buildRunMessage(i: TriggerInput): { rule: TriggerRule; body: str
   const fmt = (x: { name: string; pricePaise: number }) => `${x.name} ${rupees(x.pricePaise)}`;
   let body: string;
   switch (rule) {
+    case 'meal_and_drink':
+      body = `${pair(i)!.map(fmt).join(' + ')} in one order, ${where} by ${ready}. Order by ${lockBy}.`;
+      break;
     case 'replacement_meals':
       body = `Dinner ${where}, ${ready}: ${meals.slice(0, 2).map(fmt).join(', ') || fmt(i.items[0])}. Order by ${lockBy}.`;
       break;

@@ -124,6 +124,7 @@ Partner accounts get a **Partner** section with kitchen run sheets, rider trips,
 
 ## Things worth knowing before you test
 
+- **The prototype (`/host-preview.html`) never closes.** It opens the next run that can be ordered from, so every option works at any hour of any day; its phone shows that run's own time. Everything below is about the API and the customer app.
 - **Runs follow the real clock (IST).** Each run opens a few hours before its ready time and closes at a cut-off. What you can order depends on the time of day: the Tea-break run takes orders in the morning, Lunch-break around midday, the Women's hostel and Night runs from about 5 to 9 PM. Other runs show "Opens soon".
 - **Payments are Swiggy Pay, simulated in development.** Without `SWIGGY_PLATFORM_URL`, the Swiggy app preview shows a Swiggy checkout sheet and confirms at once (or simulates a failure). No real money moves. `PAYMENT_PROVIDER=mock` still selects the old mock rail.
 - **The scheduler runs every 30 seconds** inside the API and moves runs along (open → lock → packed → ready → Last-Bite). To move it on demand, sign in as the ops admin and open Partner → Ops → *Run scheduler now*, or call `POST /ops/tick`.

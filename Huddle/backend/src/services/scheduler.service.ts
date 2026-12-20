@@ -89,11 +89,11 @@ export class SchedulerService implements OnApplicationBootstrap, OnApplicationSh
 
   // ---------- 1. Materialise runs from fixed schedules ----------
 
-  async materialiseRuns(daysAhead = 2): Promise<number> {
+  async materialiseRuns(daysAhead = 2, from = 0): Promise<number> {
     const today = istDate(this.clock.now());
     const schedules = await this.db.select().from(runSchedules).where(eq(runSchedules.active, true));
     let created = 0;
-    for (let d = 0; d <= daysAhead; d++) {
+    for (let d = from; d <= daysAhead; d++) {
       const date = addDays(today, d);
       for (const s of schedules) {
         if (!s.daysOfWeek.includes(isoWeekday(date))) continue;

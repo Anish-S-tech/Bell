@@ -18,7 +18,7 @@ export interface Context {
   quoted: boolean;
 }
 export interface Meaning {
-  intent: Intent; lane: Lane | null; dish: Dish | null; quantity: number; maxPaise: number | null;
+  intent: Intent; lane: Lane | null; dish: Dish | null; /** Asked for in the same breath: "biryani and an energy drink". */ also: Dish[]; quantity: number; maxPaise: number | null;
   veg: boolean; taste: 'light' | 'spicy' | 'sweet' | 'filling' | 'awake' | null; kind: 'drink' | 'snack' | 'meal' | null;
   /** 'HH:MM' when a time was given. */
   time: string | null;
@@ -66,7 +66,7 @@ function findDish(words: string[], lane: Lane | null, ctx: Context): Dish | null
 export function understand(raw: string, ctx: Context): Meaning {
   const t = ` ${raw.toLowerCase().replace(/[’']/g, '').replace(/[^\p{L}\p{N}₹:. ]+/gu, ' ').replace(/\s+/g, ' ').trim()} `;
   const words = t.trim().split(' ').filter(Boolean);
-  const m: Meaning = { intent: 'unclear', lane: null, dish: null, quantity: 1, maxPaise: null, veg: false, taste: null, kind: null, time: null, wantsOrder: false };
+  const m: Meaning = { intent: 'unclear', lane: null, dish: null, also: [], quantity: 1, maxPaise: null, veg: false, taste: null, kind: null, time: null, wantsOrder: false };
   const is = (re: RegExp) => re.test(t);
   const done = (intent: Intent) => ({ ...m, intent });
 
@@ -95,6 +95,14 @@ export function understand(raw: string, ctx: Context): Meaning {
   const pointed = !!m.dish;
   m.dish ??= findDish(words, m.lane, ctx);
   if (pointed) { m.wantsOrder = true; m.quantity = 1; }
+  // Something of another kind, from the same place, after an "and".
+  if (m.dish && !pointed) for (const part of raw.toLowerCase().split(/\b(?:and|with|plus)\b|[+,&]/)) {
+    const d = findDish(part.replace(/[^\p{L}\p{N} ]+/gu, ' ').trim().split(/\s+/), m.dish.lane, ctx);
+    if (d && d.lane === m.dish.lane && ![m.dish, ...m.also].some((x) => x.category === d.category)) m.also.push(d);
+  }
+  // The food is the order; the drink goes with it.
+  const main = m.also.findIndex((x) => x.category === 'meal');
+  if (m.dish && m.dish.category !== 'meal' && main >= 0) [m.dish, m.also[main]] = [m.also[main], m.dish];
 
   // Small talk, only when that is all the message is.
   const short = words.length <= 4 && !m.dish;

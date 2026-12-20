@@ -130,7 +130,7 @@ export const CAMPUSES: CampusSeed[] = [
         ],
       },
       {
-        key: 'biryani', swiggyId: 'si-203', name: 'Kumaran Biryani Point', type: 'restaurant', rideMinutes: 0, maxBatch: 40, commissionBp: 1500,
+        key: 'biryani', swiggyId: 'si-203', name: 'Kumaran Biryani Point', type: 'restaurant', rideMinutes: 9, lat: 12.9902, lng: 80.2180, maxBatch: 40, commissionBp: 1500,
         items: [
           { name: 'Chicken biryani', category: 'meal', price: 150, temperature: 'hot', hold: 60 },
           { name: 'Mutton biryani', category: 'meal', price: 220, temperature: 'hot', hold: 60 },
@@ -149,14 +149,15 @@ export const CAMPUSES: CampusSeed[] = [
       { key: 'kumaran', name: 'Kumaran Biryani Point counter', type: 'N3_restaurant_counter', lane: 'L3', kitchen: 'biryani', lat: 12.9902, lng: 80.2180 },
     ],
     schedules: [
-      { name: 'Tea-break run', lane: 'L1', readyTime: '10:30', lockOffsetMin: 20, windowMin: 15, slotMinutes: 5, slotCap: 15, openOffsetMin: 150, days: MON_SAT, capacity: 40,
+      { name: 'Tea-break run', lane: 'L1', readyTime: '10:30', lockOffsetMin: 8, windowMin: 15, slotMinutes: 5, slotCap: 15, openOffsetMin: 150, days: MON_SAT, capacity: 40,
         menu: ['canteen:Masala puff', 'canteen:Samosa', 'canteen:Veg sandwich', 'canteen:Tea', 'canteen:Filter coffee', 'canteen:Lemon juice'] },
       { name: 'Lunch-break run', lane: 'L1', readyTime: '12:45', lockOffsetMin: 20, windowMin: 15, slotMinutes: 5, slotCap: 10, openOffsetMin: 180, days: MON_FRI, capacity: 30,
         menu: ['juice:Watermelon juice', 'juice:Fruit bowl', 'juice:Sprouts chaat'] },
       { name: "Women's hostel run", lane: 'L2', readyTime: '20:15', lockOffsetMin: 75, windowMin: 10, openOffsetMin: 195, days: ALL_DAYS, womenOnly: true, capacity: 24,
         menu: ['bowls:Egg bhurji bowl', 'bowls:Paneer butter masala bowl', 'kulfi:Hot badam milk', 'kulfi:Gulab jamun (2)', 'kulfi:Mysore pak', 'bowls:Chicken 65 (side)', 'instamart:Iced coffee', 'instamart:Energy drink', 'instamart:Masala buttermilk', 'instamart:Chocolate brownie', 'instamart:Cola 500 ml'] },
       { name: 'Night run', lane: 'L2', readyTime: '22:15', lockOffsetMin: 75, windowMin: 10, openOffsetMin: 195, days: ALL_DAYS, capacity: 80,
-        menu: ['bowls:Egg bhurji bowl', 'bowls:Chicken 65 rice bowl', 'bowls:Rajma chawal bowl', 'bowls:Chicken 65 (side)', 'wraps:Kothu parotta', 'wraps:Chicken wrap', 'wraps:Egg roll',
+        // Biryani and something cold from Instamart, on one bike: the order this run exists for.
+        menu: ['biryani:Chicken biryani', 'biryani:Veg biryani', 'biryani:Mutton biryani', 'bowls:Egg bhurji bowl', 'bowls:Chicken 65 rice bowl', 'bowls:Rajma chawal bowl', 'bowls:Chicken 65 (side)', 'wraps:Kothu parotta', 'wraps:Chicken wrap', 'wraps:Egg roll',
           'kulfi:Hot badam milk', 'kulfi:Mysore pak', 'kulfi:Gulab jamun (2)', 'instamart:Iced coffee', 'instamart:Energy drink', 'instamart:Masala buttermilk', 'instamart:Chocolate brownie', 'instamart:Spicy noodle cup', 'instamart:Potato chips', 'instamart:Cola 500 ml', 'instamart:Chocolate bar'] },
       { name: 'Exam late run', lane: 'L2', readyTime: '00:15', readyDayOffset: 1, lockOffsetMin: 75, windowMin: 10, openOffsetMin: 240, days: ALL_DAYS, examOnly: true, capacity: 40,
         menu: ['wraps:Chicken wrap', 'wraps:Paneer wrap', 'wraps:Egg roll', 'kulfi:Hot badam milk', 'instamart:Iced coffee', 'instamart:Energy drink', 'instamart:Masala buttermilk', 'instamart:Chocolate brownie', 'instamart:Spicy noodle cup', 'instamart:Cup noodles', 'instamart:Chocolate bar'] },

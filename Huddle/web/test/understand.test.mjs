@@ -63,3 +63,10 @@ test('what goes with it, and staying awake', () => {
   const m = u('need something to stay awake', more);
   assert.equal(m.intent, 'food'); assert.deepEqual(matches(m, more.dishes, 'L2').map((x) => x.id), ['mon']);
 });
+test('two things in one breath are one order', () => {
+  const more = { ...ctx, dishes: [d('b2', 'Chicken biryani', 'L2', 15000), ...dishes, d('mon', 'Energy drink', 'L2', 8900, 'drink')] };
+  const m = u('biryani and an energy drink', more);
+  assert.equal(m.intent, 'food'); assert.equal(m.dish.id, 'b2'); assert.deepEqual(m.also.map((x) => x.id), ['mon']);
+  assert.deepEqual(u('chicken biryani', more).also, []);
+  assert.deepEqual(u('egg roll and samosa', more).also, [], 'never from two places at once');
+});

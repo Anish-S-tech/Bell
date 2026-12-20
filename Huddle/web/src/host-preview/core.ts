@@ -22,12 +22,25 @@ export const clean = (n: string) => n.replace(/\s*\(stand-in\)/i, '').replace(/^
 /** Times are campus times, whatever the viewer's time zone. */
 export const at = (d: string | Date) => new Date(d).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }).toUpperCase();
 export const plus = (d: string | Date, min: number) => new Date(+new Date(d) + min * 60_000);
+/** Hides something after its short way out has played. */
+const hiding = new WeakMap<HTMLElement, number>();
+export function hide(el: HTMLElement) { if (el.hidden) return; el.classList.add('out'); clearTimeout(hiding.get(el)); hiding.set(el, window.setTimeout(() => { el.hidden = true; el.classList.remove('out'); }, 180)); }
+export function reveal(el: HTMLElement) { clearTimeout(hiding.get(el)); el.hidden = false; el.classList.remove('in', 'out'); void el.offsetWidth; el.classList.add('in'); }
 let toastT = 0;
 export function toast(t: string) {
-  const el = $('#toast'); el.textContent = t; el.hidden = false;
-  el.classList.remove('in'); void el.offsetWidth; el.classList.add('in');
-  clearTimeout(toastT); toastT = window.setTimeout(() => (el.hidden = true), 2800);
+  const el = $('#toast'); el.textContent = t; reveal(el);
+  clearTimeout(toastT); toastT = window.setTimeout(() => hide(el), 2400);
 }
+/** Runs on every frame the screen draws, and a few times a second while the window is hidden. Returns its stop. */
+export function everyFrame(f: () => void) {
+  let on = true, last = 0;
+  const run = () => { if (!on) return; last = performance.now(); f(); requestAnimationFrame(run); };
+  requestAnimationFrame(run);
+  const slow = setInterval(() => { if (performance.now() - last > 200) f(); }, 100);
+  return () => { on = false; clearInterval(slow); };
+}
+/** Fetches pictures before they are needed, so menus open with their photos in place. */
+export const preload = (urls: string[]) => [...new Set(urls)].filter((u) => !u.startsWith('data:')).forEach((u) => { const i = new Image(); i.decoding = 'async'; i.src = u; });
 // ---------- live architecture: lit by each real call ----------
 export const arch = (() => {
   const N: Record<string, [number, number, string, string]> = {
@@ -78,6 +91,7 @@ export const arch = (() => {
 // ---------- sessions: the student, and the staff whose screens the story visits ----------
 const tokens = new Map<string, Promise<string>>();
 export const STUDENT = '9000010001';
+const owner = (t: string) => { try { return JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub as string; } catch { return ''; } };
 async function signIn(phone: string): Promise<string> {
   const key = `huddle.token.${phone}`;
   const c = sessionStorage.getItem(key);
@@ -85,15 +99,27 @@ async function signIn(phone: string): Promise<string> {
   const r = await fetch('/integration/v1/dev/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone }) });
   if (!r.ok) throw new Error('The prototype needs the development backend running.');
   const t = (await r.json()).token as string;
+  // The backend was set up afresh: same student, new account. What this page remembers belongs to the old one, so start clean.
+  if (c && phone === STUDENT && owner(c) !== owner(t)) {
+    Object.keys(sessionStorage).filter((k) => k.startsWith('huddle.')).forEach((k) => sessionStorage.removeItem(k));
+    sessionStorage.setItem(key, t); location.reload();
+    return new Promise(() => undefined);
+  }
   sessionStorage.setItem(key, t);
   return t;
 }
+/** What the backend refused, with its reason code. */
+export class ApiError extends Error { constructor(message: string, readonly code: string) { super(message); } }
 const token = (phone: string) => { if (!tokens.has(phone)) { const p = signIn(phone); p.catch(() => tokens.delete(phone)); tokens.set(phone, p); } return tokens.get(phone)!; };
 /** One call to the real backend, as the student unless another person's phone is given. */
-export async function api<T = any>(path: string, method = 'GET', body?: unknown, phone = STUDENT): Promise<T> {
-  const r = await fetch(path, { method, headers: { Accept: 'application/json', Authorization: `Bearer ${await token(phone)}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+export async function api<T = any>(path: string, method = 'GET', body?: unknown, phone = STUDENT, again = true): Promise<T> {
+  const mine = await token(phone), signed = tokens.get(phone);
+  const r = await fetch(path, { method, headers: { Accept: 'application/json', Authorization: `Bearer ${mine}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  // A sign-in that ran out is renewed here, so nobody is ever told about it.
+  if (r.status === 401 && again) { if (tokens.get(phone) === signed) tokens.delete(phone); return api<T>(path, method, body, phone, false); }
+  if (r.status >= 502 && method === 'GET' && again) { await wait(1200); return api<T>(path, method, body, phone, false); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.message ?? r.statusText);
+  if (!r.ok) throw new ApiError(j.message ?? r.statusText, j.code ?? String(r.status));
   return j as T;
 }
 export const DEMO = '/integration/v1/dev/demo';

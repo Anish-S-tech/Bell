@@ -5,7 +5,7 @@
 import { $, api, arch, clean, esc, I, MARK, rupees, screen, toast, wait } from './core';
 import { pic } from './pack';
 import { paySheet } from './pay';
-import { act, go, onLeave, page, paint, route, spinner, ui } from './shell';
+import { act, boneBill, boneRows, dismiss, go, onLeave, page, paint, route, spinner, ui } from './shell';
 import { ADDRESS } from './store';
 
 export interface SwR { id: string; name: string; cuisines: string[]; rating: number; etaMinutes: number; etaRange: string; costForTwo: string; offer: string | null; veg: boolean; distanceKm?: number }
@@ -50,10 +50,10 @@ async function renderSwiggyRestaurant(rid: string) {
         <div class="r-card"><b><i class="star">★</i>${esc(r.rating)} • ${esc(r.costForTwo)}</b><span class="tl2"><i></i><b>Outlet</b> ${esc(r.area)}</span><span class="tl2"><i></i><b>${esc(r.eta)}</b> · its own delivery partner</span></div>
         <button class="not-on hd" data-go="hub">${MARK}<span>This is <b class="ink">Order now</b>: one order, one rider. <b>Can it wait? Order ahead ›</b></span></button>
         ${cats.map((c) => `<h3 class="sec">${esc(c.title)} (${c.items.length})</h3>${c.items.map((i) => `
-          <div class="dish"><div class="d-l"><span class="${i.veg ? 'vg' : 'nv'}"></span>${i.bestseller ? '<span class="best">★ Bestseller</span>' : ''}<b>${esc(i.name)}</b><span class="d-p">${rupees(i.pricePaise)}</span></div>
+          <div class="dish" data-k="${i.id}"><div class="d-l"><span class="${i.veg ? 'vg' : 'nv'}"></span>${i.bestseller ? '<span class="best">★ Bestseller</span>' : ''}<b>${esc(i.name)}</b><span class="d-p">${rupees(i.pricePaise)}</span></div>
             <div class="d-r"><img src="${pic(i.name)}" alt=""/>${!i.inStock ? '<span class="add off">Sold out</span>' : q(i.id) ? `<span class="add q"><button class="minus" data-act="sdec" data-id="${i.id}">−</button><b>${q(i.id)}</b><button data-act="sinc" data-id="${i.id}">+</button></span>` : `<button class="add" data-act="sinc" data-id="${i.id}">ADD</button>`}</div></div>`).join('')}`).join('')}
       </div>
-      ${n ? `<button class="cartbar" data-go="scart"><span>${n} item${n > 1 ? 's' : ''} added<small>${rupees(tot)}</small></span><b>View Cart ›</b></button>` : ''}
+      ${n ? `<button class="cartbar" data-k="cartbar" data-go="scart"><span>${n} item${n > 1 ? 's' : ''} added<small>${rupees(tot)}</small></span><b>View Cart ›</b></button>` : ''}
     </div>`);
 }
 function sadd(rid: string, itemId: string, d: number) {
@@ -76,7 +76,7 @@ export async function fillSwiggyCart(restaurantId: string, name: string, items: 
 }
 async function renderSwiggyCart() {
   if (!scart) { go('home'); return; }
-  if (!screen.querySelector('.cart')) paint(`<div class="scr cart"><div class="body empty"><span class="spin"></span></div></div>`);
+  if (!screen.querySelector('.cart')) paint(`<div class="scr cart"><div class="topbar"><button data-back aria-label="Back">${I.back}</button></div><div class="body">${boneRows(2)}${boneBill}</div></div>`);
   let c: SwCart;
   try { c = await fillSwiggyCart(scart.restaurantId, scart.name, Object.entries(scart.lines).map(([id, l]) => ({ menuItemId: id, quantity: l.q }))); }
   catch (e) { toast((e as Error).message); go(`sr/${scart.restaurantId}`); return; }
@@ -86,7 +86,7 @@ async function renderSwiggyCart() {
     <div class="scr cart">
       <div class="topbar"><button data-back aria-label="Back">${I.back}</button><span class="tb-t"><b>${esc(scart.name)}</b><small>Delivery to Hostel</small></span><span></span></div>
       <div class="body">
-        <div class="box">${Object.entries(scart.lines).map(([id, l]) => `<div class="cl"><span class="${l.veg ? 'vg' : 'nv'}"></span><span class="grow">${esc(l.name)}</span>
+        <div class="box">${Object.entries(scart.lines).map(([id, l]) => `<div class="cl" data-k="${id}"><span class="${l.veg ? 'vg' : 'nv'}"></span><span class="grow">${esc(l.name)}</span>
           <span class="add q sm"><button class="minus" data-act="sdec" data-id="${id}">−</button><b>${l.q}</b><button data-act="sinc" data-id="${id}">+</button></span><span class="amt">${rupees(l.q * l.pricePaise)}</span></div>`).join('')}
           <button class="more" data-go="sr/${scart.restaurantId}">+ Add more items</button></div>
         <button class="not-on hd" data-go="hub">${MARK}<span>Not in a hurry? <b>Order ahead and share one bike ›</b></span></button>
@@ -133,11 +133,11 @@ export async function payRegular(fill: () => Promise<{ pricing: { toPayPaise: nu
     if (o.state === 'awaiting_payment' && o.paymentUrl && o.paymentRef) await payByUpi({ orderId: o.orderId, paymentUrl: o.paymentUrl, paymentRef: o.paymentRef, pollMs: o.pollMs });
     s.state(`<span class="tick">✓</span><b>Order placed on Swiggy</b><small>Regular delivery · a bike just for you</small>`);
     after();
-    await wait(1000); s.sheet.remove();
+    await wait(800); dismiss(s.sheet);
     go(`strack/${store === 'im' ? 'im:' : ''}${o.orderId}`);
   } catch (e) {
     s.state(`<span class="tick bad">!</span><b>Couldn't place it</b><small>${esc((e as Error).message)}</small>`);
-    await wait(2200); s.sheet.remove();
+    await wait(2200); dismiss(s.sheet);
   }
 }
 
@@ -190,18 +190,18 @@ async function renderInstamart() {
   const n = Object.values(imc).reduce((a, q) => a + q, 0), tot = products.reduce((a, p) => a + p.pricePaise * (imc[p.spinId] ?? 0), 0);
   paint(`<div class="scr im"><div class="topbar"><button data-back aria-label="Back">${I.back}</button><span class="tb-t"><b>Instamart</b><small>To Hostel, now</small></span><span></span></div>
     <div class="body"><button class="not-on hd" data-go="lane/L2">${MARK}<span><b class="ink">Can it wait till tonight?</b> <b>Cheaper on the hostel's run ›</b></span></button>
-      <div class="pgrid">${products.map((p) => `<div class="pc"><span class="pc-i"><img src="${pic(p.name)}" alt=""/>${imStep(p)}</span><b>${rupees(p.pricePaise)}${p.mrpPaise && p.mrpPaise > p.pricePaise ? ` <s>${rupees(p.mrpPaise)}</s>` : ''}</b><span>${esc(p.name)}</span><small>${esc(p.pack ?? '')}</small></div>`).join('')}</div>
-    </div>${n ? `<button class="cartbar" data-go="imcart"><span>${n} item${n > 1 ? 's' : ''}<small>${rupees(tot)}</small></span><b>View cart ›</b></button>` : ''}</div>`);
+      <div class="pgrid">${products.map((p) => `<div class="pc" data-k="${p.spinId}"><span class="pc-i"><img src="${pic(p.name)}" alt=""/>${imStep(p)}</span><b>${rupees(p.pricePaise)}${p.mrpPaise && p.mrpPaise > p.pricePaise ? ` <s>${rupees(p.mrpPaise)}</s>` : ''}</b><span>${esc(p.name)}</span><small>${esc(p.pack ?? '')}</small></div>`).join('')}</div>
+    </div>${n ? `<button class="cartbar" data-k="cartbar" data-go="imcart"><span>${n} item${n > 1 ? 's' : ''}<small>${rupees(tot)}</small></span><b>View cart ›</b></button>` : ''}</div>`);
 }
 let imNow: ImCart | null = null;
 async function renderImCart() {
   if (!Object.keys(imc).length) { go('im', true); return; }
-  if (!screen.querySelector('.cart')) paint('<div class="scr cart"><div class="body empty"><span class="spin"></span></div></div>');
+  if (!screen.querySelector('.cart')) paint(`<div class="scr cart"><div class="topbar"><button data-back aria-label="Back">${I.back}</button></div><div class="body">${boneRows(2)}${boneBill}</div></div>`);
   try { await loadProducts(); imNow = await imBill(imc); arch.flow(['app-api', 'api-sw'], 'Swiggy MCP · Instamart cart', rupees(imNow.bill.toPayPaise)); } catch (e) { toast((e as Error).message); go('im', true); return; }
   if (page !== 'imcart') return;
   const b = imNow.bill;
   paint(`<div class="scr cart"><div class="topbar"><button data-back aria-label="Back">${I.back}</button><span class="tb-t"><b>Instamart</b><small>Delivery to Hostel, now</small></span><span></span></div><div class="body">
-    <div class="box">${products.filter((p) => imc[p.spinId]).map((p) => `<div class="cl"><img class="cl-i" src="${pic(p.name)}" alt=""/><span class="grow">${esc(p.name)}</span>${imStep(p)}<span class="amt">${rupees(p.pricePaise * imc[p.spinId])}</span></div>`).join('')}<button class="more" data-go="im">+ Add more items</button></div>
+    <div class="box">${products.filter((p) => imc[p.spinId]).map((p) => `<div class="cl" data-k="${p.spinId}"><img class="cl-i" src="${pic(p.name)}" alt=""/><span class="grow">${esc(p.name)}</span>${imStep(p)}<span class="amt">${rupees(p.pricePaise * imc[p.spinId])}</span></div>`).join('')}<button class="more" data-go="im">+ Add more items</button></div>
     <h4 class="bh">Bill Details</h4><div class="box">${b.lines.map((l) => `<div class="bl"><span>${esc(l.label)}</span><span>${esc(l.value)}</span></div>`).join('')}<div class="bl tot"><span>To Pay</span><span>${rupees(b.toPayPaise)}</span></div></div></div>
     <div class="paybar"><span class="pu"><small>PAY USING</small><b>UPI · student@okbank</b></span><button class="go" data-act="pay-im">Pay ${rupees(b.toPayPaise)}</button></div></div>`);
 }

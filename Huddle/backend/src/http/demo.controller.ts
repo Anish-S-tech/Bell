@@ -10,7 +10,7 @@ import type { Db } from '../db/client';
 import { zUuid, parse } from '../common/validate';
 import { plateMode } from '../domain/plate';
 import { messMenuBetween } from '../services/mess-menu';
-import { batchKitchens, campuses, deliveryBatches, handoverPoints, kitchens, notifications, orders, packages, runMenuItems, runs, runSchedules, shareLinks, staffRoles, users, vehicleAssignments } from '../db/schema';
+import { batchKitchens, campuses, deliveryBatches, handoverPoints, kitchens, menuItems, notifications, orders, packages, runMenuItems, runs, runSchedules, shareLinks, staffRoles, users, vehicleAssignments } from '../db/schema';
 import { DispatchService } from '../integration/dispatch.service';
 import { CatalogService } from '../services/catalog.service';
 import { FulfilmentService } from '../services/fulfilment.service';
@@ -60,10 +60,9 @@ export class DemoController {
     if (!(await this.catalog.laneEnabled(this.db, u.campusId, lane))) return { lane, enabled: false, runId: null, opened: false, timetable: null, trigger: null, plate: null };
     // The run asked for, if it can still be ordered from; else the next one.
     // A weekday asked for (the mess menu changes by day): schedule the week ahead and use that day's run.
-    if (weekday) await this.scheduler.materialiseRuns(7);
     let found = weekday ? await this.findRun(u.campusId, lane, undefined, weekday) : (runId ? await this.findRun(u.campusId, lane, runId) : null) ?? (await this.findRun(u.campusId, lane));
-    // Later weeks, for a prototype that has already played through this one.
-    for (let days = 7; !found && days <= 35; days += 7) { await this.scheduler.materialiseRuns(days); found = await this.findRun(u.campusId, lane, undefined, weekday); }
+    // Later weeks: for that weekday, or for a prototype that has already played through this one.
+    for (let from = 0; !found && from < 26 * 7; from += 7) { await this.scheduler.materialiseRuns(from + 7, from); found = await this.findRun(u.campusId, lane, undefined, weekday); }
     if (!found) throw conflict('no_run', 'No run is scheduled on this lane. Reseed the demo data.');
     const { run, openOffset } = found;
     // "Start over": dishes the last viewer marked sold out are back on the menu.
@@ -94,11 +93,19 @@ export class DemoController {
     return { vending: u.vending, days: days.map((d) => ({ weekday: isoWeekday(d.menuDate), dishes: d.dishes, menuFactor: d.menuFactor, mode: plateMode(d.menuFactor) })).sort((a, b) => a.weekday - b.weekday) };
   }
 
+  /**
+   * The next run that can be ordered from, whatever the hour or the day it is shown on. Unless one was
+   * asked for, it is the lane's ordinary one, with room: the canteen's break, and a night with dinners on it.
+   */
   private async findRun(campusId: string, lane: 'L1' | 'L2' | 'L3', runId?: string, weekday?: number) {
     const rows = await this.db.select({ run: runs, openOffset: runSchedules.openOffsetMin }).from(runs).innerJoin(runSchedules, eq(runSchedules.id, runs.scheduleId))
-      .where(and(eq(runs.campusId, campusId), eq(runs.lane, lane), eq(runs.womenOnly, false), eq(runSchedules.examOnly, false), gt(runs.lockAt, new Date()), inArray(runs.status, ['open', 'scheduled']), runId ? eq(runs.id, runId) : undefined, weekday ? sql`extract(isodow from ${runs.serviceDate}) = ${weekday}` : undefined))
-      .orderBy(asc(runs.lockAt)).limit(1);
-    return rows[0] ?? null;
+      .where(and(eq(runs.campusId, campusId), eq(runs.lane, lane), eq(runs.womenOnly, false), eq(runSchedules.examOnly, false), gt(runs.lockAt, new Date()), inArray(runs.status, ['open', 'scheduled']), runId ? eq(runs.id, runId) : undefined, weekday ? sql`extract(isodow from ${runs.serviceDate}) = ${weekday}` : undefined,
+        runId ? undefined : sql`(select count(*) from ${orders} o where o.run_id = ${runs.id}) <= ${runs.capacity} - 10`,
+        runId || lane !== 'L1' ? undefined : sql`exists (select 1 from ${runMenuItems} r join ${menuItems} m on m.id = r.menu_item_id join ${kitchens} k on k.id = m.kitchen_id where r.run_id = ${runs.id} and k.type = 'canteen')`))
+      .orderBy(asc(runs.lockAt)).limit(runId || weekday || lane !== 'L2' ? 1 : 8);
+    if (runId || weekday || lane !== 'L2') return rows[0] ?? null;
+    for (const r of rows) if ((await this.scheduler.plate(this.db, r.run))?.mode !== 'alongside') return r;
+    return null;
   }
 
   /**

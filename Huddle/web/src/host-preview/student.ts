@@ -3,15 +3,16 @@
  * ahead, and asks one question: where will you be? Everything here comes from the API.
  */
 import { kitchenImage } from '../lib/images';
-import { $, api, arch, at, clean, DEMO, esc, I, MARK, NAME, rupees, screen, SPARK, toast, wait } from './core';
-import { ART, how } from './art';
+import { $, api, arch, at, clean, DEMO, esc, everyFrame, I, MARK, NAME, rupees, screen, SPARK, toast, wait } from './core';
+import { how } from './art';
 import { buildMap, type Pt } from './map';
 import { pic } from './pack';
 import { checkout, type Payment } from './pay';
-import { act, back, go, onLeave, page, paint, render, route, spinner, ui } from './shell';
+import { patchInner } from './patch';
+import { act, back, boneBill, boneRows, dismiss, go, onLeave, page, paint, render, route, spinner, ui } from './shell';
 import {
-  ADDRESS, add, cart, cartCount, cartLines, clearCart, current, day, desk, dishes, ENDED, extras, LANES, lanes, lead, live, loadLane, lockTime, me,
-  type MenuItem, nonVeg, onSwiggy, orderBody, pointFor, readyTime, S, save, saveCart, seen, sidesOnly, statusLine, WAY,
+  ADDRESS, add, cart, cartCount, cartLines, clash, clearCart, type Combo, combos, compared, current, day, desk, dishes, ENDED, extras, LANES, lanes, inMin, lead, live, loadLane, lockTime, me,
+  type MenuItem, nonVeg, onRun, onSwiggy, orderBody, pointFor, phoneNow, readyTime, S, save, saveCart, seen, sidesOnly, statusLine, WAY, when,
 } from './store';
 import { fillSwiggyCart, instamartNow, payRegular, searchProducts, swiggyList } from './swiggy';
 import type { Lane } from './understand';
@@ -35,7 +36,7 @@ const veg = (m: MenuItem) => `<span class="${nonVeg(m.name) ? 'nv' : 'vg'}"></sp
 /** The one live order, always one tap away. */
 function liveStrip() {
   const l = current(); if (!l) return '';
-  return `<button class="live" data-go="track/${S.orders[l]}"><span class="live-dot"></span><span><b>${esc(statusLine(live[l]!.status, l, live[l]!.readySent))}</b><small>${esc(WAY[l].verb)} · bag ${esc(live[l]!.bagCode)}</small></span><i>›</i></button>`;
+  return `<button class="live" data-k="live" data-go="track/${S.orders[l]}"><span class="live-dot"></span><span><b>${esc(statusLine(live[l]!.status, l, live[l]!.readySent))}</b><small>${esc(WAY[l].verb)} · bag ${esc(live[l]!.bagCode)}</small></span><i>›</i></button>`;
 }
 
 // ---------- the message that starts it all ----------
@@ -45,9 +46,9 @@ route('lock', (id) => {
   // The real message, or (when this student has had today's one message already) the same kind of text.
   const two = (c: string) => dishes(l).filter((m) => m.category === c).slice(0, 2).map((m) => `${m.name} ${rupees(m.pricePaise)}`).join(', ');
   const text = lanes[l].trigger ?? (l === 'L3' ? `Going out? Pre-order ${lead(l)?.name ?? 'your meal'} ${rupees(lead(l)?.pricePaise ?? 0)}, walk in, eat.`
-    : l === 'L1' ? `${two('snack')} at your ${readyTime(l)} break. Order by ${lockTime(l)}, skip the queue.`
+    : l === 'L1' ? `${two('snack')} at the canteen, ready in ${when(l)}. Skip the queue.`
       : `${two(sidesOnly(l) ? 'drink' : 'meal')} at your hostel, ${readyTime(l)}. Order by ${lockTime(l)}.`);
-  paint(`<div class="scr lockscr"><div class="lk-t"><small>${esc(day(l))}</small><b>${at(t.opens).replace(/ [AP]M/, '')}</b></div>
+  paint(`<div class="scr lockscr"><div class="lk-t"><small>${esc(day(l))}</small><b>${at(phoneNow(l)!).replace(/ [AP]M/, '')}</b></div>
     <button class="lk-n" data-act="open-run" data-lane="${l}"><span class="push-ic"><i></i><i></i><i></i></span><span><small>SWIGGY · ${NAME.toUpperCase()}</small><b>${esc(text)}</b></span></button>
     <p>Tap the message</p></div>`);
 });
@@ -59,7 +60,7 @@ const rcard = (r: (typeof swiggyList)[number]) => `<button class="rc" data-go="s
   <span class="rc-t"><b>${esc(clean(r.name))}</b><span class="rc-m"><i class="star">★</i>${r.rating} • ${esc(r.etaRange)}</span><span class="rc-s">${esc(r.cuisines.join(', '))}${r.distanceKm ? ` · ${r.distanceKm} km` : ''}</span></span></button>`;
 const address = () => `<header class="h-home"><span class="addr">${I.pin}<span><b>Hostel</b><small>${esc(desk())}, Kaveri Institute</small></span></span><button class="avatar" data-go="account" aria-label="Account">${esc((me?.name ?? 'S')[0])}</button></header>`;
 route('home', () => {
-  const star = extras('L2').find((m) => /energy/i.test(m.name)) ?? lead('L2');
+  const pair = combos('L2')[0], short = (m: MenuItem) => m.name.replace(/^(chicken|veg) (?=biryani)/i, '').replace(/ \(.*/, '').toUpperCase();
   paint(`
     <div class="scr home"><div class="body">
       <div class="h-top">${address()}
@@ -67,10 +68,10 @@ route('home', () => {
         <div class="tiles">
           <button class="tile" data-go="food"><b>FOOD DELIVERY</b><small>FROM RESTAURANTS</small><i>30–40 MINS</i><img src="${pic('Masala dosa')}" alt=""/></button>
           <button class="tile" data-go="im"><b>INSTAMART</b><small>THE EVERYTHING STORE</small><i>RIGHT NOW</i><img class="pk" src="${pic('Toned milk')}" alt=""/></button>
-          <button class="tile hd" data-go="hub"><b>${MARK}HUDDLE</b><small>ORDER EARLY, SHARE THE DELIVERY</small>${star ? `<i>${esc(star.name.toUpperCase())} ${rupees(star.pricePaise)} · ${readyTime('L2')}</i><img class="pk" src="${pic(star.name, star.category)}" alt=""/>` : ''}</button>
+          <button class="tile hd" data-go="hub"><b>${MARK}HUDDLE</b><small>FOOD + DRINKS, ONE ORDER</small>${pair ? `<i>${esc(pair.items.map(short).join(' + '))} ${rupees(pair.pricePaise)}</i>${pair.items.map((m) => `<img class="pk" src="${pic(m.name, m.category)}" alt=""/>`).join('')}` : ''}</button>
         </div></div>
       <h3 class="sec">Restaurants near your hostel</h3>
-      <div class="rlist">${swiggyList.slice(0, 4).map(rcard).join('') || '<p class="muted small">Loading Swiggy restaurants…</p>'}</div>
+      <div class="rlist">${swiggyList.slice(0, 4).map(rcard).join('') || boneRows(3)}</div>
       <button class="alt wide" data-go="food">See all restaurants</button>
     </div>${liveStrip()}${tabbar('home')}</div>`);
 });
@@ -79,24 +80,42 @@ route('food', () => {
   paint(`<div class="scr home"><div class="body">${address()}
       <div class="srch"><button class="sbox" data-go="search"><span>Search for 'Biryani'</span>${I.search}</button><button class="veg ${ui.vegOnly ? 'on' : ''}" data-act="veg" aria-pressed="${ui.vegOnly}"><b>VEG</b><i></i></button></div>
       <div class="chips"><button class="chip ${fast ? 'on' : ''}" data-act="fast">Under 30 min</button><button class="chip ${rated ? 'on' : ''}" data-act="rated">Rated 4.2+</button></div>
-      <h3 class="sec">${list.length} restaurants delivering now</h3>
-      <div class="rlist">${list.map(rcard).join('') || `<p class="muted small">${swiggyList.length ? 'Nothing matches. Tap a filter again to clear it.' : 'Loading Swiggy restaurants…'}</p>`}</div>
+      <h3 class="sec">${swiggyList.length ? `${list.length} restaurants delivering now` : 'Restaurants delivering now'}</h3>
+      <div class="rlist">${!swiggyList.length ? boneRows(5) : list.map(rcard).join('') || `<p class="muted small">Nothing matches. Tap a filter again to clear it.</p>`}</div>
     </div>${liveStrip()}${tabbar('food')}</div>`);
 });
 act('fast', () => { fast = !fast; render(); });
 act('rated', () => { rated = !rated; render(); });
 act('veg', () => { ui.vegOnly = !ui.vegOnly; toast(ui.vegOnly ? 'Showing veg only' : 'Showing everything'); render(); });
 
-// ---------- Huddle: one page, laid out like any Swiggy restaurant, with three places to be ----------
+// ---------- Huddle: one page, laid out like any Swiggy restaurant. The hostel first; two more places beside it ----------
 let bites: { id: string; pricePaise: number; items: string[] }[] = [];
 const PLACE: Record<Lane, string> = { L2: 'Hostel', L1: 'Canteen', L3: 'Eat out' };
-const CARD: Record<Lane, [string, string]> = { L2: ['To my hostel', 'One bike brings everyone\'s food'], L1: ['At the canteen', 'Packed before your break. No queue'], L3: ['At a restaurant', 'Say when you leave. Hot when you arrive'] };
-const whenShort = (l: Lane) => `${day(l) === 'Tomorrow night' ? 'Tomorrow' : day(l)} ${readyTime(l)}`;
-route('hub', () => paint(`<div class="scr hub"><div class="body">
-    <div class="hub-h"><b>${MARK}${NAME}</b><h1>Order early.<br/>Pay less for delivery.</h1></div>
-    ${LANES.map((l) => { const on = lanes[l].enabled && lanes[l].run; return `<button class="way ${on ? '' : 'off'}" data-go="lane/${l}" aria-label="${CARD[l][0]}"><span class="way-art">${ART[l]}</span><span class="way-t"><b>${CARD[l][0]}</b><small>${on ? CARD[l][1] : 'Switched off by your college'}</small><span class="way-m">${on ? `<i>${esc(whenShort(l))}</i><em>${WAY[l].fee === '₹0' ? 'No fee' : `${WAY[l].fee} fee`}</em>` : ''}</span></span></button>`; }).join('')}
-    <button class="ask-row" data-go="ask">${SPARK}<span>Not sure? Just ask</span><i>›</i></button>
-  </div>${liveStrip()}${tabbar('hub')}</div>`));
+const prices = new Map<string, Quote>(); // what each pair costs, delivered
+const comboBody = (c: Combo) => ({ runId: lanes[c.lane].run!.id, handoverPointId: pointFor(c.lane, c.items[0].kitchenId)?.id, items: c.items.map((m) => ({ menuItemId: m.id, quantity: 1 })), useCredits: true });
+const priceOf = async (c: Combo) => { const q = await onRun(c.lane, () => api<Quote>('/orders/quote', 'POST', comboBody(c))); prices.set(c.key, q); return q; };
+/** Priced as the page opens, so one tap is enough to reach the payment. */
+async function priceCombos(l: Lane) {
+  const todo = combos(l).filter((c) => !prices.has(c.key)); if (!todo.length) return;
+  await Promise.allSettled(todo.map(priceOf));
+  if (page === `lane/${l}`) render();
+}
+function together(l: Lane) {
+  const list = combos(l).filter((c) => !ui.vegOnly || !c.items.some((m) => nonVeg(m.name))); if (!list.length) return '';
+  const name = (c: Combo) => c.items.map((m) => esc(m.name)).join(' + ');
+  return `<h2 class="pick-h">${l === 'L2' ? 'Together, in one order' : l === 'L1' ? `Ready in ${when('L1')}` : 'Hot when you walk in'}</h2><div class="combos">${list.map((c) => {
+    const q = prices.get(c.key);
+    return `<div class="combo" data-k="${c.items.map((m) => m.id).join()}"><span class="cb-i">${c.items.map((m) => `<img src="${pic(m.name, m.category)}" alt=""/>`).join('<i>+</i>')}</span><span class="cb-t"><b>${name(c)}</b><small>${rupees(c.pricePaise)}${q?.feePaise ? ` + ${rupees(q.feePaise)} ${l === 'L2' ? 'delivery' : 'fee'}` : ''}</small></span><button class="go sm" data-act="combo" data-key="${c.key}" aria-label="Order ${name(c)}">Order</button></div>`;
+  }).join('')}</div>`;
+}
+/** One tap: the pair, its price and the payment. The cart is left as it was. */
+act('combo', async (el) => {
+  const l = page.slice(5) as Lane, c = combos(l).find((x) => x.key === el.dataset.key); if (!c || el.classList.contains('busy')) return;
+  let q = prices.get(c.key);
+  if (!q) { el.classList.add('busy'); try { q = await priceOf(c); } catch (e) { toast((e as Error).message); return; } finally { el.classList.remove('busy'); } }
+  if (page !== `lane/${l}`) return;
+  payFor(l, q, () => comboBody(c), c.items[0].kitchenId, null, () => undefined, `<div class="pay-bag">${c.items.map((m) => `<span><img src="${pic(m.name, m.category)}" alt=""/><b>${esc(m.name)}</b><em>${rupees(m.pricePaise)}</em></span>`).join('')}${q.feePaise ? `<span><i>${l === 'L2' ? I.bike : WAY[l].icon}</i><b>${l === 'L2' ? 'One bike, shared' : 'No queue'}</b><em>${rupees(q.feePaise)}</em></span>` : ''}${q.creditUsedPaise ? `<span class="okc"><i></i><b>Your credit</b><em>−${rupees(q.creditUsedPaise)}</em></span>` : ''}</div>`);
+});
 async function loadBites() {
   const p = me?.pickupPoint?.id; if (!p) return;
   bites = await fetch(`/pickup-points/${p}/last-bite`).then((r) => r.json()).catch(() => []);
@@ -114,8 +133,8 @@ route('lane', (id) => {
   const l = id as Lane, i = lanes[l];
   if (sidesOnly(l)) seen('plate');
   const tabs = `<div class="seg" role="tablist">${LANES.map((x) => {
-    const on = lanes[x].enabled && lanes[x].run, d = ['Tonight', 'Today'].includes(day(x)) ? '' : `${esc(day(x) === 'Tomorrow night' ? 'Tmrw' : day(x) === 'Tomorrow' ? 'Tmrw' : day(x).slice(0, 3))} `;
-    return `<button role="tab" aria-selected="${x === l}" class="${x === l ? 'on' : ''}" data-go="lane/${x}">${WAY[x].icon}<b>${PLACE[x]}</b><small>${on ? `${d}${readyTime(x)}` : 'Off'}</small></button>`;
+    const on = lanes[x].enabled && lanes[x].run;
+    return `<button role="tab" aria-selected="${x === l}" class="${x === l ? 'on' : ''}" data-go="lane/${x}">${WAY[x].icon}<b>${PLACE[x]}</b><small>${on ? when(x) : 'Off'}</small></button>`;
   }).join('')}</div>`;
   const head = `<div class="topbar"><button data-back aria-label="Back">${I.back}</button><span class="tb-t hdt"><b>${MARK}${NAME}</b><small>${esc(desk())}, Kaveri Institute</small></span><button data-go="search" aria-label="Search">${I.search}</button></div>${tabs}`;
   if (!i?.run || !i.tt) { paint(`<div class="scr lane">${head}<div class="body"><div class="empty"><b>Switched off by your college</b><small>The other ways still work.</small></div></div>${tabbar('hub')}</div>`); return; }
@@ -123,54 +142,83 @@ route('lane', (id) => {
   const list = dishes(l).filter(okVeg), packs = extras(l).filter(okVeg), ks = [...new Set(list.map((m) => m.kitchenId))];
   const q = (m: MenuItem) => (cart.lane === l ? cart.lines[m.id] ?? 0 : 0);
   const now = (m: MenuItem) => (l === 'L2' ? onSwiggy(m.id)?.pricePaise ?? 0 : 0);
-  const row = (m: MenuItem) => `<div class="dish"><div class="d-l">${veg(m)}${m.featured ? `<span class="best">★ ${l === 'L2' ? "Tonight's pick" : 'Top pick'}</span>` : ''}<b>${esc(m.name)}</b><span class="d-p">${rupees(m.pricePaise)}</span>${now(m) > m.pricePaise ? `<small>${rupees(now(m))} if ordered now</small>` : ''}</div><div class="d-r"><img src="${pic(m.name, m.category)}" alt=""/>${step(m.id, q(m))}</div></div>`;
+  const row = (m: MenuItem) => `<div class="dish" data-k="${m.id}"><div class="d-l">${veg(m)}${m.featured ? `<span class="best">★ ${l === 'L2' ? "Tonight's pick" : 'Top pick'}</span>` : ''}<b>${esc(m.name)}</b><span class="d-p">${rupees(m.pricePaise)}</span>${now(m) > m.pricePaise ? `<small>${rupees(now(m))} if ordered now</small>` : ''}</div><div class="d-r"><img src="${pic(m.name, m.category)}" alt=""/>${step(m.id, q(m))}</div></div>`;
   // Biggest saving on the printed price first.
   const saves = (m: MenuItem) => (m.mrpPaise ?? m.pricePaise) - m.pricePaise;
-  const shelf = packs.length ? `<h3 class="sec">Instamart <small>hostel batch price</small></h3><div class="shelf">${[...packs].sort((a, b) => saves(b) - saves(a)).map((m) => `<div class="pc"><span class="pc-i"><img src="${pic(m.name, m.category)}" alt=""/>${q(m) ? step(m.id, q(m), true) : `<button class="plus" data-act="inc" data-id="${m.id}" aria-label="Add ${esc(m.name)}">+</button>`}</span><b>${rupees(m.pricePaise)}${saves(m) ? ` <s>${rupees(m.mrpPaise!)}</s>` : ''}</b><span>${esc(m.name)}</span></div>`).join('')}</div>` : '';
-  const kitchens = ks.map((k) => { const ms = list.filter((m) => m.kitchenId === k); return `<h3 class="sec">${esc(ms[0].kitchenName)}</h3>${ms.map(row).join('')}`; });
+  const shelf = packs.length ? `<h3 class="sec">Instamart <small>hostel batch price</small></h3><div class="shelf">${[...packs].sort((a, b) => saves(b) - saves(a)).map((m) => `<div class="pc" data-k="${m.id}"><span class="pc-i"><img src="${pic(m.name, m.category)}" alt=""/>${q(m) ? step(m.id, q(m), true) : `<button class="plus" data-act="inc" data-id="${m.id}" aria-label="Add ${esc(m.name)}">+</button>`}</span><b>${rupees(m.pricePaise)}${saves(m) ? ` <s>${rupees(m.mrpPaise!)}</s>` : ''}</b><span>${esc(m.name)}</span></div>`).join('')}</div>` : '';
+  const kitchens = ks.map((k) => { const ms = list.filter((m) => m.kitchenId === k); return `<h3 class="sec" data-k="${k}">${esc(ms[0].kitchenName)}</h3>${ms.map(row).join('')}`; });
   const n = cart.lane === l ? cartCount() : 0;
   paint(`
     <div class="scr lane">${head}<div class="body">
-      ${how(l, lockTime(l), readyTime(l), l === 'L2' ? desk() : '')}
+      ${together(l)}
+      ${how(l, lockTime(l), when(l), l === 'L2' ? desk() : '')}
       <div class="srch"><button class="sbox" data-go="ask"><span>Ask ${NAME} for anything</span>${SPARK}</button><button class="veg ${ui.vegOnly ? 'on' : ''}" data-act="veg" aria-pressed="${ui.vegOnly}"><b>VEG</b><i></i></button></div>
       ${l === 'L2' ? `<div id="bites">${biteCard()}</div>` : ''}
       ${side ? `<h2 class="pick-h">Goes well with dinner</h2>${shelf}${kitchens.join('')}` : `${kitchens[0] ?? ''}${shelf}${kitchens.slice(1).join('')}`}
       ${list.length || packs.length ? '' : `<div class="empty"><b>${ui.vegOnly ? 'Nothing veg on this run' : 'Sold out'}</b>${ui.vegOnly ? '<button class="alt sm" data-act="veg">Show everything</button>' : '<small>Try another place above.</small>'}</div>`}
-    </div>${n ? `<button class="cartbar" data-go="cart"><span>${n} item${n > 1 ? 's' : ''}<small>${rupees(cartLines().reduce((a, x) => a + x.q * x.m.pricePaise, 0))}</small></span><b>View cart ›</b></button>` : liveStrip()}${tabbar('hub')}</div>`);
+    </div>${n ? `<button class="cartbar" data-k="cartbar" data-go="cart"><span>${n} item${n > 1 ? 's' : ''}<small>${rupees(cartLines().reduce((a, x) => a + x.q * x.m.pricePaise, 0))}</small></span><b>${shortBy() ? `Add ${rupees(shortBy())} more` : 'View cart ›'}</b></button>` : liveStrip()}${tabbar('hub')}</div>`);
+  void priceCombos(l);
   if (l === 'L2') void loadBites().then(() => { const b = $('#bites'); if (b && page === 'lane/L2') b.innerHTML = biteCard(); });
 });
-const bump = (d: number) => (el: HTMLElement) => { add(el.dataset.id!, d); if (page === 'cart' && !cartCount()) back(); else render(); };
+const bump = (d: number) => async (el: HTMLElement) => {
+  const id = el.dataset.id!, l = page.startsWith('lane/') ? page.slice(5) as Lane : cart.lane, c = d > 0 ? clash(id, l) : null;
+  paying = false;
+  // Nothing leaves the cart without being asked about, as in Swiggy.
+  if (c && !(await confirmStop('Replace cart item?', c.why === 'kitchen' ? `Your cart has dishes from ${c.from}. One order takes one restaurant, plus anything from Instamart.` : `Your cart is for another place (${c.from}).`, 'Replace', 'No', true))) return;
+  add(id, d, l);
+  if (page === 'cart' && !cartCount()) back(); else render();
+};
 act('inc', bump(1)); act('dec', bump(-1));
 
 // ---------- cart ----------
 interface Quote { foodPaise: number; feePaise: number; creditUsedPaise: number; totalPaise: number; onDemandFeePaise: number }
 interface Savings { comparable: boolean; swiggy: { itemTotalPaise: number; deliveryPaise: number; taxesAndChargesPaise: number; toPayPaise: number } }
 export interface Group { code: string; members: { name: string | null; paid: boolean }[]; hostFreeAt: number }
+/** A run only carries a basket of ₹40 or more, unless friends share it (the backend's small-item rule). */
+const MIN_BASKET = 4000;
+const shortBy = () => (cart.lane === 'L2' && !cart.code && cartCount() ? Math.max(0, MIN_BASKET - cartLines().reduce((a, x) => a + x.q * x.m.pricePaise, 0)) : 0);
+/** What would fill a basket that is too small: cheap things that can share the bag, best picks first. */
+/** What would complete the cart: something to drink beside the food, or something to eat beside the drink. */
+const goesWith = () => { const ls = cartLines(), has = (c: string[]) => ls.some((x) => c.includes(x.m.category)); return has(['meal', 'snack']) ? (has(['drink']) ? [] : extras('L2').filter((m) => m.category === 'drink' || m.category === 'dessert').slice(0, 3)) : [...new Map(dishes('L2').filter((m) => m.category === (sidesOnly('L2') ? 'snack' : 'meal')).map((m) => [m.kitchenId, m])).values()].slice(0, 3); };
+const toppers = () => { const inCart = new Set(cartLines().map((x) => x.m.id)), need = shortBy(); return [...extras('L2'), ...dishes('L2').filter((m) => m.kitchenId === cart.kitchenId || !cartLines().some((x) => x.m.kitchenType !== 'instamart'))].filter((m) => !inCart.has(m.id) && m.pricePaise >= need).sort((a, b) => a.pricePaise - b.pricePaise).slice(0, 3); };
+let quoted = ''; // the cart the last prices belong to
 let quote: Quote | null = null, reg: Savings['swiggy'] | null = null, regular: number | null = null, cartSeq = 0;
 export let group: Group | null = null;
 const loadGroup = async () => { group = cart.code ? await api<Group>(`/share-links/${cart.code}`).catch(() => null) : null; };
 route('cart', async () => {
   const ls = cartLines(), l = cart.lane, i = lanes[l];
   if (!ls.length || !i.run) { paint(`<div class="scr">${top('Cart', '')}<div class="body empty"><b>Nothing here yet</b><small>Hostel, canteen, or eating out?</small><button class="go" data-go="hub">Order ahead</button></div></div>`); return; }
-  if (!screen.querySelector('.cart')) paint(spinner.replace('"scr"', '"scr cart"'));
   const mine = ++cartSeq;
   if (l === 'L1' && !i.run.slots?.some((s) => s.at === cart.slot && s.left > 0)) { cart.slot = i.run.slots?.find((s) => s.left > 0)?.at ?? null; saveCart(); }
   // The same things right now on Swiggy: dishes from Food, packets from Instamart. Two orders, two riders.
   const food = ls.filter((x) => x.m.kitchenType !== 'instamart'), packs = ls.filter((x) => x.m.kitchenType === 'instamart'), skip = () => Promise.reject(new Error(''));
+  const asked = JSON.stringify([cart.runId, cart.lines, cart.code, cart.slot]), short = shortBy();
+  if (quoted.slice(0, 40) !== asked.slice(0, 40)) { quote = null; reg = null; regular = null; } // another run: its prices mean nothing here
+  draw(quoted !== asked || !quote);
   const [q, s, im] = await Promise.allSettled([
-    api<Quote>('/orders/quote', 'POST', orderBody()),
-    l === 'L2' && food.length ? api<Savings>('/me/swiggy/savings', 'POST', { runId: cart.runId, addressId: ADDRESS, items: food.map((x) => ({ menuItemId: x.m.id, quantity: x.q })) }) : skip(),
+    short ? Promise.reject(new Error('')) : onRun(l, () => api<Quote>('/orders/quote', 'POST', orderBody())),
+    // Below the smallest order there is no Huddle price to compare with.
+    l === 'L2' && food.reduce((a, x) => a + x.q * x.m.pricePaise, 0) >= MIN_BASKET ? api<Savings>('/me/swiggy/savings', 'POST', { runId: cart.runId, addressId: ADDRESS, items: food.map((x) => ({ menuItemId: x.m.id, quantity: x.q })) }) : skip(),
     l === 'L2' && packs.length ? instamartNow(packs.map((x) => ({ name: x.m.name, quantity: x.q }))) : skip(),
     loadGroup(),
+    l === 'L2' ? compared : null,
   ]);
-  if (page !== 'cart' || mine !== cartSeq) return;
+  if (page !== 'cart') { paying = false; return; }
+  if (mine !== cartSeq) return;
   quote = q.status === 'fulfilled' ? q.value : null;
   const foodNow = s.status === 'fulfilled' && s.value.comparable && food.every((x) => onSwiggy(x.m.id)) ? s.value.swiggy : null, packsNow = im.status === 'fulfilled' ? im.value : null;
   regular = l !== 'L2' || (food.length && !foodNow) || (packs.length && !packsNow) ? null : (foodNow?.toPayPaise ?? 0) + (packsNow ?? 0);
   reg = packs.length ? null : foodNow; // one tap can switch to a single Swiggy order, not to two
   if (!reg && cart.now) { cart.now = false; saveCart(); }
+  quoted = q.status === 'fulfilled' ? asked : '';
   arch.flow(['app-api', ...(regular ? ['api-sw'] : [])], 'Cart', regular ? `${NAME} prices the run; Swiggy MCP prices the same cart right now` : `${NAME} prices the order`);
-  const now = !!(cart.now && reg), pay = now ? reg!.toPayPaise : quote?.totalPaise ?? 0, others = group ? group.members.filter((m) => m.paid).length : 0;
+  draw(false, q.status === 'rejected' ? (q.reason as Error).message : '');
+  // Pay was tapped while the prices were on their way: carry on from there.
+  if (paying) { paying = false; if (quote) payCart(); }
+  /** `wait`: what was tapped shows at once; its prices follow, and paying waits for them. */
+  function draw(wait: boolean, wrong = '') {
+  const slots = i.run!.slots;
+  const now = !!(cart.now && reg), pay = now ? reg!.toPayPaise : quote?.totalPaise ?? 0, others = group ? group.members.filter((m) => m.paid).length : 0, gap = now ? 0 : short;
   const b = (t: string, v: string, sub = '', c = '') => `<div class="bl ${c}"><span>${t}${sub ? `<small>${sub}</small>` : ''}</span><span>${v}</span></div>`;
   const grp = l !== 'L2' || now ? '' : group
     ? `<button class="grp on" data-go="group"><span class="faces">${group.members.slice(0, 4).map((m) => `<i>${esc((m.name ?? '?')[0])}</i>`).join('') || '<i>+</i>'}</span><span class="grow"><b>${others} friend${others === 1 ? '' : 's'} in</b><small>${others >= group.hostFreeAt - 1 ? 'Your fee is ₹0' : `${group.hostFreeAt - 1 - others} more and your fee is ₹0`}</small></span><i>›</i></button>`
@@ -180,22 +228,27 @@ route('cart', async () => {
       <div class="body">
         ${l === 'L2' && reg && quote ? `<div class="when" role="radiogroup" aria-label="When"><button role="radio" aria-checked="${!now}" class="${now ? '' : 'on'}" data-act="when" data-now="0"><small>Order ahead</small><b>${readyTime(l)}</b><span>with your hostel</span><em>${rupees(quote.foodPaise + quote.feePaise)}</em></button>
           <button role="radio" aria-checked="${now}" class="now ${now ? 'on' : ''}" data-act="when" data-now="1"><small>Order now</small><b>30–40 min</b><span>rider just for you</span><em>${rupees(reg.toPayPaise)}</em></button></div>` : ''}
-        ${l === 'L1' && i.run.slots ? `<h4 class="bh">Your five minutes</h4><div class="slots">${i.run.slots.map((x) => `<button class="${cart.slot === x.at ? 'on' : ''}" data-act="slot" data-at="${x.at}" ${x.left ? '' : 'disabled'}><b>${at(x.at)}</b><small>${x.left ? `${x.left} left` : 'Full'}</small></button>`).join('')}</div>` : ''}
+        ${l === 'L1' && slots ? `<h4 class="bh">Ready in</h4><div class="slots">${slots.map((x) => `<button class="${cart.slot === x.at ? 'on' : ''}" data-act="slot" data-at="${x.at}" ${x.left ? '' : 'disabled'}><b>${inMin(l, x.at)} min</b><small>${x.left ? at(x.at) : 'Full'}</small></button>`).join('')}</div>` : ''}
         ${l === 'L3' ? `${how('L3', '', '', '')}` : ''}
-        <div class="box">${ls.map((x) => `<div class="cl">${x.m.kitchenType === 'instamart' ? `<img class="cl-i" src="${pic(x.m.name)}" alt=""/>` : veg(x.m)}<span class="grow">${esc(x.m.name)}</span>${step(x.m.id, x.q, true)}<span class="amt">${rupees(x.q * (now ? onSwiggy(x.m.id)!.pricePaise : x.m.pricePaise))}</span></div>`).join('')}<button class="more" data-go="lane/${l}">+ Add more</button></div>
+        <div class="box">${ls.map((x) => `<div class="cl" data-k="${x.m.id}">${x.m.kitchenType === 'instamart' ? `<img class="cl-i" src="${pic(x.m.name)}" alt=""/>` : veg(x.m)}<span class="grow">${esc(x.m.name)}</span>${step(x.m.id, x.q, true)}<span class="amt">${rupees(x.q * (now ? onSwiggy(x.m.id)!.pricePaise : x.m.pricePaise))}</span></div>`).join('')}<button class="more" data-go="lane/${l}">+ Add more</button></div>
         ${packs.length && regular && quote ? `<div class="nowcmp">${I.bike}<span class="grow"><b>Ordered now: ${rupees(regular)}</b><small>${food.length ? 'Two Swiggy orders, two riders' : 'On Instamart, with its own rider'}</small></span></div>` : ''}
+        ${gap ? `<h4 class="bh">Add ${rupees(gap)} more to ride with your hostel</h4><div class="pgrid top">${toppers().map((m) => `<div class="pc" data-k="${m.id}"><span class="pc-i"><img src="${pic(m.name, m.category)}" alt=""/><button class="plus" data-act="inc" data-id="${m.id}" aria-label="Add ${esc(m.name)}">+</button></span><b>${rupees(m.pricePaise)}</b><span>${esc(m.name)}</span></div>`).join('')}</div>` : ''}
+        ${l === 'L2' && !gap && !now && goesWith().length ? `<h4 class="bh">${food.length ? 'Add a drink. Same order' : 'Add food. Same order'}</h4><div class="pgrid top">${goesWith().map((m) => `<div class="pc" data-k="${m.id}"><span class="pc-i"><img src="${pic(m.name, m.category)}" alt=""/><button class="plus" data-act="inc" data-id="${m.id}" aria-label="Add ${esc(m.name)}">+</button></span><b>${rupees(m.pricePaise)}</b><span>${esc(m.name)}</span></div>`).join('')}</div>` : ''}
         ${grp}
         <h4 class="bh">Bill</h4>
-        <div class="box">${now ? b('Food', rupees(reg!.itemTotalPaise)) + b('Delivery', rupees(reg!.deliveryPaise), 'a rider just for this order') + b('GST and charges', rupees(reg!.taxesAndChargesPaise)) + b('To pay', rupees(reg!.toPayPaise), '', 'tot')
+        <div class="box bill ${wait ? 'wait' : ''}">${now ? b('Food', rupees(reg!.itemTotalPaise)) + b('Delivery', rupees(reg!.deliveryPaise), 'a rider just for this order') + b('GST and charges', rupees(reg!.taxesAndChargesPaise)) + b('To pay', rupees(reg!.toPayPaise), '', 'tot')
     : quote ? b('Food', rupees(quote.foodPaise)) + b(`${NAME} fee`, rupees(quote.feePaise), l === 'L2' ? (quote.feePaise ? 'one bike, shared by your hostel' : 'five friends in: you ride free') : l === 'L1' ? 'no rider, no queue' : 'you walk in, so nobody rides', 'hdl') + (quote.creditUsedPaise ? b('Your credit', `−${rupees(quote.creditUsedPaise)}`, '', 'ok') : '') + b('To pay', rupees(quote.totalPaise), '', 'tot')
-      : `<p class="note err">${esc(q.status === 'rejected' ? (q.reason as Error).message : 'Could not price this cart.')}</p>`}</div>
+      : gap ? b('Food', rupees(ls.reduce((a, x) => a + x.q * x.m.pricePaise, 0))) + b('Smallest order', rupees(MIN_BASKET)) : wait ? boneBill : `<p class="note err">${esc(wrong || 'Could not price this cart.')}</p>`}</div>
       </div>
-      <div class="paybar"><span class="pu"><small>PAY USING</small><b>UPI · student@okbank</b></span><button class="go" data-act="${now ? 'pay-now' : 'pay'}" ${now || quote ? '' : 'disabled'}>Pay ${rupees(pay)}</button></div>
+      <div class="paybar"><span class="pu"><small>PAY USING</small><b>UPI · student@okbank</b></span>${gap ? `<button class="go second" data-go="lane/L2">Add ${rupees(gap)} more</button>` : `<button class="go ${paying ? 'busy' : ''}" data-act="${now ? 'pay-now' : 'pay'}" ${wait || now || quote ? '' : 'disabled'}>${pay ? `Pay ${rupees(pay)}` : quote ? 'Pay ₹0' : 'Pay'}</button>`}</div>
     </div>`);
+  }
 });
 act('when', (el) => { cart.now = el.dataset.now === '1'; saveCart(); if (cart.now) seen('now'); render(); });
 act('slot', (el) => { cart.slot = el.dataset.at!; saveCart(); seen('slots'); render(); });
-act('pay', () => { if (quote) payCart(); });
+/** Pay was tapped before the price was in. */
+let paying = false;
+act('pay', (el) => { if (quote && quoted === JSON.stringify([cart.runId, cart.lines, cart.code, cart.slot])) payCart(); else { paying = true; el.classList.add('busy'); } });
 act('pay-now', () => {
   const ls = cartLines(), first = onSwiggy(ls[0].m.id)!;
   void payRegular(() => fillSwiggyCart(first.restaurantId, first.restaurantName, ls.map((x) => ({ menuItemId: onSwiggy(x.m.id)!.itemId, quantity: x.q }))), clearCart);
@@ -205,25 +258,27 @@ const FILL: Record<Lane, number> = { L2: 8, L1: 4, L3: 3 };
 const fillRun = (l: Lane, runId: string, kitchenId: string) => api(`${DEMO}/join`, 'POST', { runId, kitchenId, fillTo: FILL[l] }).catch(() => undefined);
 const joinRun = (runId: string, kitchenId: string, count: number, code?: string) => api<{ joined: { name: string; dish: string }[] }>(`${DEMO}/join`, 'POST', { runId, kitchenId, count, ...(code ? { code } : {}) });
 export function follow(l: Lane, id: string) { S.orders[l] = id; S.lane = l; if (lanes[l].tt) S.times[l] = lanes[l].tt!; delete live[l]; save(); }
-function payCart() {
-  const l = cart.lane, runId = cart.runId!, kitchenId = cart.kitchenId!, q = quote!, was = regular;
-  void checkout(WAY[l].verb, q.totalPaise, async () => {
-    const { order, payment } = await api<{ order: { id: string }; payment: Payment }>('/orders', 'POST', orderBody());
+const payCart = () => payFor(cart.lane, quote!, orderBody, cart.kitchenId!, regular, () => { clearCart(); group = null; });
+/** Payment, then the order is followed. `body` is read when Pay is pressed, so it is for the run that is open then. */
+function payFor(l: Lane, q: Quote, body: () => object, kitchenId: string, was: number | null, done: () => void, bag = '') {
+  void checkout(l === 'L2' ? `${desk()}, ${readyTime(l)}` : l === 'L1' ? `Canteen, ready in ${when(l)}` : WAY[l].verb, q.totalPaise, async () => {
+    const { order, payment } = await onRun(l, () => api<{ order: { id: string }; payment: Payment }>('/orders', 'POST', body()));
+    const runId = lanes[l].run!.id;
     arch.flow(['app-api'], 'Order', `${NAME} holds a place on the run and hands Swiggy a checkout id`);
     return { payment, after: () => {
       S.paid[l] = { totalPaise: q.totalPaise, feePaise: q.feePaise, onDemandFeePaise: q.onDemandFeePaise, regularPaise: was };
-      follow(l, order.id); seen(l); clearCart(); group = null;
+      follow(l, order.id); seen(l); done(); prices.clear();
       void fillRun(l, runId, kitchenId);
       changed(); go(`track/${order.id}`, true);
     } };
-  }, l === 'L2' ? `Your bag is on the ${readyTime(l)} bike.` : l === 'L1' ? 'Your bag will be on the shelf.' : 'Tell us when you leave.');
+  }, l === 'L2' ? `Your bag is on the ${readyTime(l)} bike.` : l === 'L1' ? 'Your bag will be on the shelf.' : 'Tell us when you leave.', bag);
 }
 /** Places a real order in one go, so any part of the plan can be shown without walking to it first. */
 export async function quickOrder(l: Lane) {
   await loadLane(l, null);
-  if (sidesOnly(l)) { S.night = 4; await loadLane(l, null); } // a dinner night
+  if (sidesOnly(l)) { S.night = 0; await loadLane(l, null); } // a dinner night
   const first = lead(l), m = first && (l !== 'L2' || first.pricePaise >= 4000) ? first : [...dishes(l), ...extras(l)].find((x) => x.pricePaise >= 4000); if (!m) throw new Error('This way to order is switched off right now.');
-  clearCart(); add(m.id, 1); cart.credit = false;
+  clearCart(); add(m.id, 1, l); cart.credit = false;
   const body = orderBody();
   const q = await api<Quote>('/orders/quote', 'POST', body);
   const { order, payment } = await api<{ order: { id: string }; payment: Payment }>('/orders', 'POST', body);
@@ -306,8 +361,8 @@ function heroFor(o: Order, there: boolean) {
   return `${bags(n)}<b>${l === 'L2' ? `${n > 1 ? `${n} bags` : 'Everyone\'s bags'}, one bike` : there ? 'On the express shelf' : `${n} bag${n > 1 ? 's' : ''} for the shelf`}</b>`;
 }
 route('track', (id) => {
-  let alive = true, last = '', hero = '', geo: ReturnType<typeof buildMap> | null = null, phase = '', f = 0, cur = 0, t0 = performance.now();
-  paint(`<div class="scr trk"><div class="map-wrap"><div id="mapc" class="mapc"></div><button class="fab" data-go="home" aria-label="Home">${I.back}</button></div><div class="body sheet-b" id="sheetb"><div class="center"><span class="spin"></span></div></div></div>`);
+  let alive = true, opened = false, last = '', hero = '', geo: ReturnType<typeof buildMap> | null = null, phase = '', f = 0, cur = 0, t0 = performance.now();
+  paint(`<div class="scr trk"><div class="map-wrap"><div id="mapc" class="mapc"></div><button class="fab" data-go="home" aria-label="Home">${I.back}</button></div><div class="body sheet-b" id="sheetb"><span class="grab"></span><i class="sk h"></i><i class="sk w60"></i><i class="sk"></i></div></div>`);
   const frame = () => {
     const n = performance.now(), dt = Math.min(64, n - t0); t0 = n;
     if (!geo) return;
@@ -316,14 +371,15 @@ route('track', (id) => {
     cur += (to - cur) * Math.min(1, dt / 420);
     geo.place(cur, phase !== 'preparing');
   };
-  const tick = setInterval(frame, 16); // a timer, not requestAnimationFrame: it keeps going when the window is not repainting
+  const stop = everyFrame(frame);
   const load = async () => {
     let o: Order;
     try { o = await api<Order>(`/me/orders/${id}`); } catch { if (alive) go('home', true); return; }
     if (!alive) return;
     const l = o.lane, t = o.tracking;
-    // Any live order opened from the list is the one being followed from here on.
-    if (S.orders[l] !== id && !ENDED.includes(o.status)) { follow(l, id); delete S.paid[l]; changed(); }
+    // A live order opened from the list is the one being followed from here on. Only on opening it: a newer order placed meanwhile stays the one followed.
+    if (!opened && S.orders[l] !== id && !ENDED.includes(o.status)) { follow(l, id); delete S.paid[l]; changed(); }
+    opened = true;
     const mine = S.orders[l] === id, ready = !!live[l]?.readySent && mine, there = o.status === 'at_handover', done = ENDED.includes(o.status);
     const moving = l === 'L2' && !!t && ['packed', 'in_transit', 'at_handover', 'collected'].includes(o.status);
     const key = moving ? 'map' : `${o.status}${o.batch.ordersInBatch}${ready}${o.leavingAt}`;
@@ -352,11 +408,11 @@ route('track', (id) => {
       ${!done && o.status !== 'pending_payment' ? `<button class="alt wide" data-act="friend" data-id="${o.id}">Can't come? Send a friend</button>` : ''}
       ${o.canCancel ? `<button class="stop wide" data-act="cancel" data-id="${o.id}">Cancel order</button><p class="note c">Free until ${at(o.run.orderBy)}. Full refund.</p>` : ''}
       ${done ? '<button class="alt wide" data-go="home">Back to Swiggy</button>' : ''}`;
-    if (html !== last) { const sb = $('#sheetb'); if (sb) { sb.innerHTML = html; last = html; repainted(); } }
+    if (html !== last) { const sb = $('#sheetb'); if (sb) { patchInner(sb, html); last = html; repainted(); } }
   };
   refreshTrack = load; void load();
   const timer = setInterval(load, 2000);
-  onLeave(() => { alive = false; clearInterval(timer); clearInterval(tick); refreshTrack = null; });
+  onLeave(() => { alive = false; clearInterval(timer); stop(); refreshTrack = null; });
 });
 let repainted: () => void = () => undefined;
 let changed: () => void = () => undefined;
@@ -386,14 +442,14 @@ act('leave', async (el) => {
   changed(); await refreshTrack?.();
 });
 /** Asks before anything that cannot be undone. */
-function confirmStop(title: string, text: string, yes: string) {
+function confirmStop(title: string, text: string, yes: string, no = 'Keep it', fine = false) {
   return new Promise<boolean>((res) => {
     const s = document.createElement('div'); s.className = 'sheet';
-    s.innerHTML = `<div class="sheet-c"><h3>${esc(title)}</h3><p class="muted">${esc(text)}</p><button class="stop solid wide">${esc(yes)}</button><button class="alt wide">Keep it</button></div>`;
+    s.innerHTML = `<div class="sheet-c"><h3>${esc(title)}</h3><p class="muted">${esc(text)}</p><button class="${fine ? 'go' : 'stop solid'} yes wide">${esc(yes)}</button><button class="alt no wide">${esc(no)}</button></div>`;
     screen.appendChild(s);
-    const end = (v: boolean) => { s.remove(); res(v); };
-    s.querySelector<HTMLElement>('.stop')!.onclick = () => end(true);
-    s.querySelector<HTMLElement>('.alt')!.onclick = () => end(false);
+    const end = (v: boolean) => { dismiss(s); res(v); };
+    s.querySelector<HTMLElement>('.yes')!.onclick = () => end(true);
+    s.querySelector<HTMLElement>('.no')!.onclick = () => end(false);
     s.onclick = (e) => { if (e.target === s) end(false); };
   });
 }
@@ -411,10 +467,10 @@ act('friend', async (el) => {
     const s = document.createElement('div'); s.className = 'sheet';
     s.innerHTML = `<div class="sheet-c"><h3>Give your friend this code</h3><p class="big-code">${delegateCode}</p><p class="muted">Works once, for this bag only.${ready ? '' : ' They can use it when the bag is ready.'}</p>${ready ? '<button class="go wide">My friend is there now</button>' : ''}<button class="alt wide">Close</button></div>`;
     screen.appendChild(s);
-    s.querySelector<HTMLElement>('.alt')!.onclick = () => s.remove();
+    s.querySelector<HTMLElement>('.alt')!.onclick = () => dismiss(s);
     s.querySelector<HTMLElement>('.go')?.addEventListener('click', async () => {
       try { const r = await api<{ name: string }>(`${DEMO}/orders/${id}/friend-collects`, 'POST', { code: delegateCode }); toast(`${r.name} collected your bag`); } catch (e) { toast((e as Error).message); }
-      s.remove(); changed(); await refreshTrack?.();
+      dismiss(s); changed(); await refreshTrack?.();
     });
   } catch (e) { toast((e as Error).message); }
 });
@@ -426,16 +482,16 @@ act('scan', async (el) => {
   ov.className = 'scanner';
   ov.innerHTML = `<div class="sc-frame"><div class="sc-bag"><span class="qr"></span><b>${esc(code)}</b><small>sealed</small></div><i class="sc-line"></i></div><p>Point at the QR on your bag</p>`;
   screen.appendChild(ov);
-  await wait(1200);
+  await wait(900);
   try {
     await api('/collect', 'POST', { bagCode: code });
     arch.flow(['desk-api', 'app-api'], 'Collected', `Bag ${code} scanned and handed over: the record closes`);
     ov.querySelector('p')!.textContent = "It's yours ✓"; ov.classList.add('ok');
     // Half an hour later: the rest of the hostel has collected, and one bag has not been.
     if (lane === 'L2') { const r = await api<{ lastBite: number }>(`${DEMO}/orders/${id}/close-run`, 'POST').catch(() => null); if (r?.lastBite) { await loadBites(); S.bite = bites[0]?.id ?? null; save(); } }
-    await wait(700);
+    await wait(550);
   } catch (e) { toast((e as Error).message); }
-  ov.remove();
+  dismiss(ov);
   changed(); await refreshTrack?.();
 });
 
@@ -464,8 +520,9 @@ route('search', () => {
   act('hint', (el) => { inp.value = el.dataset.q!; void run(inp.value); });
   if (searchQ) void run(searchQ);
 });
+let lastOrders = ''; // shown while the newest list is on its way
 route('orders', async () => {
-  if (!screen.querySelector('.ords')) paint(`<div class="scr ords"><div class="body"><div class="center"><span class="spin"></span></div></div>${tabbar('orders')}</div>`);
+  paint(`<div class="scr ords"><div class="body">${lastOrders || `<h1 class="pg-h">Orders</h1>${boneRows(5)}`}</div>${tabbar('orders')}</div>`);
   const [h, s, im] = await Promise.allSettled([
     api<{ id: string; status: string; lane: Lane; kitchen: string; totalPaise: number; readyAt: string }[]>('/me/orders'),
     api<{ orders: { orderId: string; restaurantName: string; items: { name: string }[]; toPayPaise: number; statusMessage: string }[] }>('/me/swiggy/orders'),
@@ -473,13 +530,13 @@ route('orders', async () => {
   ]);
   if (page !== 'orders') return;
   const ho = h.status === 'fulfilled' ? h.value.slice(0, 8) : [], so = [...(im.status === 'fulfilled' ? im.value.orders.slice(0, 3).map((o) => ({ ...o, orderId: `im:${o.orderId}`, restaurantName: 'Instamart' })) : []), ...(s.status === 'fulfilled' ? s.value.orders.slice(0, 4) : [])];
-  paint(`<div class="scr ords"><div class="body"><h1 class="pg-h">Orders</h1><h3 class="sec hd-sec">${MARK}Ordered ahead</h3>
+  lastOrders = `<h1 class="pg-h">Orders</h1><h3 class="sec hd-sec">${MARK}Ordered ahead</h3>
     ${ho.map((o) => `<button class="ord hd" data-go="track/${o.id}"><span class="way-ic">${WAY[o.lane].icon}</span><span class="grow"><b>${esc(o.kitchen)}</b><small>${WAY[o.lane].verb} · ${at(o.readyAt)}</small></span><span class="r"><b>${rupees(o.totalPaise)}</b><small class="st-${o.status}">${esc(statusLine(o.status, o.lane, false))}</small></span></button>`).join('') || '<p class="muted small">Nothing yet.</p>'}
-    <h3 class="sec">Ordered now</h3>${so.map((o) => `<button class="ord" data-go="strack/${o.orderId}"><span class="way-ic">${I.bike}</span><span class="grow"><b>${esc(clean(o.restaurantName))}</b><small>${esc(o.items.map((x) => x.name).join(', '))}</small></span><span class="r"><b>${rupees(o.toPayPaise)}</b><small>${esc(o.statusMessage)}</small></span></button>`).join('') || '<p class="muted small">No Swiggy orders on the way.</p>'}
-  </div>${tabbar('orders')}</div>`);
+    <h3 class="sec">Ordered now</h3>${so.map((o) => `<button class="ord" data-go="strack/${o.orderId}"><span class="way-ic">${I.bike}</span><span class="grow"><b>${esc(clean(o.restaurantName))}</b><small>${esc(o.items.map((x) => x.name).join(', '))}</small></span><span class="r"><b>${rupees(o.toPayPaise)}</b><small>${esc(o.statusMessage)}</small></span></button>`).join('') || '<p class="muted small">No Swiggy orders on the way.</p>'}`;
+  paint(`<div class="scr ords"><div class="body">${lastOrders}</div>${tabbar('orders')}</div>`);
 });
 route('account', async () => {
-  paint(`<div class="scr acct">${top(me?.name ?? 'Account', desk())}<div class="body"><div class="center"><span class="spin"></span></div></div></div>`);
+  paint(`<div class="scr acct">${top(me?.name ?? 'Account', desk())}<div class="body"><i class="sk card"></i>${boneBill}${boneRows(2)}</div></div>`);
   const [s, c, n] = await Promise.allSettled([api<{ thisMonth: { orders: number; savedPaise: number; feesPaidPaise: number; onDemandFeesPaise: number } }>('/me/savings'), api<{ balancePaise: number }>('/me/credits'), api<{ id: string; body: string }[]>('/me/notifications')]);
   if (page !== 'account') return;
   const sv = s.status === 'fulfilled' ? s.value.thisMonth : null;

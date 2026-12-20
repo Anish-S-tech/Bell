@@ -40,7 +40,9 @@ async function loadBoard(): Promise<Board> {
   const key = `${S.lane}:${S.orders[S.lane] ?? ''}:${cart.kitchenId ?? ''}`;
   if (key !== kidFor) { kidFor = key; sel = null; tab = 'orders'; kid = mine?.c.kitchenId ?? cart.kitchenId ?? lead(S.lane)?.kitchenId ?? null; }
   const kitchens = new Map<string, { id: string; name: string; lane: Lane }>();
-  for (const l of LANES) for (const m of lanes[l].run?.menu ?? []) if (!kitchens.has(m.kitchenId)) kitchens.set(m.kitchenId, { id: m.kitchenId, name: m.kitchenName, lane: l });
+  // One kitchen can serve two lanes: the one the student is using comes first.
+  for (const l of [S.lane, ...LANES]) for (const m of lanes[l].run?.menu ?? []) if (!kitchens.has(m.kitchenId)) kitchens.set(m.kitchenId, { id: m.kitchenId, name: m.kitchenName, lane: l });
+  if (mine && kitchens.has(mine.c.kitchenId)) kitchens.get(mine.c.kitchenId)!.lane = mine.l;
   if (mine && !kitchens.has(mine.c.kitchenId)) kitchens.set(mine.c.kitchenId, { id: mine.c.kitchenId, name: 'This order\'s kitchen', lane: mine.l });
   kid ??= [...kitchens.keys()][0]; if (!kid) throw new Error('No kitchen has a run today');
   const k = kid, phone = await phoneOf(k), day = (d: string) => new Date(d).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });

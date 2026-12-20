@@ -1,5 +1,6 @@
 /** The phone: which screen is showing, going back, and every tap. Screens register themselves here. */
 import { $, screen } from './core';
+import { calm, nudgeIn, patch } from './patch';
 
 export let page = sessionStorage.getItem('huddle.page') ?? '';
 export const ui = { vegOnly: false };
@@ -7,7 +8,15 @@ const routes: Record<string, (id: string) => unknown> = {};
 const acts: Record<string, (el: HTMLElement) => unknown> = {};
 const trail: string[] = [];
 let stopFn: (() => void) | null = null;
-let entering = false;
+/** How the next screen arrives. Deeper slides in from the right, Back slides it away, tabs swap in place. */
+type Move = 'fwd' | 'back' | 'fade' | 'same-kind';
+let entering: Move | null = null;
+const TABS = ['home', 'food', 'orders'], ROLES = ['kitchen', 'rider', 'college', 'ai', 'lock'];
+const kind = (p: string) => p.split('/')[0];
+const moveTo = (p: string): Move => (kind(p) === 'lane' && kind(page) === 'lane' ? 'same-kind' : !page || TABS.includes(kind(p)) || ROLES.includes(kind(p)) || ROLES.includes(kind(page)) ? 'fade' : 'fwd');
+/** Where each screen was scrolled to, for coming back to it. */
+const places = new Map<string, number>();
+let place = 0;
 let after: () => void = () => undefined;
 
 export const route = (name: string, f: (id: string) => unknown) => { routes[name] = f; };
@@ -15,8 +24,17 @@ export const act = (name: string, f: (el: HTMLElement) => unknown) => { acts[nam
 export const onLeave = (f: () => void) => { stopFn = f; };
 export const afterRender = (f: () => void) => { after = f; };
 
-export function go(p: string, replace = false) {
-  if (p !== page) { if (!replace && page) trail.push(page); entering = true; }
+export function go(p: string, replace = false, move?: Move) {
+  // Huddle's tab opens on the hostel: that is what it is for. The other two places are one tap away on it.
+  if (p === 'hub') { p = 'lane/L2'; if (kind(page) !== 'lane') move ??= 'fade'; }
+  if (p !== page) {
+    // "Add more" from the cart returns to the menu it came from: that is going back, not deeper.
+    const returns = !replace && trail[trail.length - 1] === p && !TABS.includes(kind(p));
+    places.set(page, screen.querySelector('.body')?.scrollTop ?? 0);
+    entering = move ?? (returns ? 'back' : moveTo(p));
+    if (returns) trail.pop(); else if (!replace && page) trail.push(page);
+    place = entering === 'back' ? places.get(p) ?? 0 : 0;
+  }
   page = p;
   sessionStorage.setItem('huddle.page', p);
   render();
@@ -25,15 +43,42 @@ export function go(p: string, replace = false) {
 export function back() {
   let p = trail.pop();
   while (p && /^(cart|scart|imcart|group|lock)/.test(p)) p = trail.pop();
-  go(p ?? (page.startsWith('lane/') ? 'hub' : 'home'), true);
+  go(p ?? 'home', true, ROLES.includes(kind(page)) ? 'fade' : 'back');
 }
-/** A new screen slides in; a repaint of the same screen does not, and keeps its scroll. */
+/** Moves something that has left the screen onto its own layer, plays its exit, and drops it. */
+function ghost(el: Element, c: string) {
+  const g = document.createElement('div'), y = el.querySelector('.body')?.scrollTop ?? 0;
+  g.className = `screen ghost ${c}`; g.inert = true;
+  el.removeAttribute('id'); el.querySelectorAll('[id]').forEach((x) => x.removeAttribute('id'));
+  el.querySelectorAll('iframe').forEach((x) => x.remove());
+  g.append(el); screen.after(g);
+  el.querySelector('.body')?.scrollTo({ top: y, behavior: 'instant' });
+  setTimeout(() => g.remove(), calm.matches ? 0 : c === 'fade' ? 170 : 310);
+}
+/** Closes a sheet or a scanner the way it came. */
+export function dismiss(el: Element) { if (el.parentElement === screen) ghost(el, 'over out'); else el.remove(); }
+let movingT = 0;
+/** A new screen moves in; a repaint of the same one changes only what is different. */
 export function paint(html: string) {
-  const y = entering ? 0 : screen.querySelector('.body')?.scrollTop ?? 0;
-  screen.innerHTML = html;
+  const t = document.createElement('template'); t.innerHTML = html.trim();
+  const next = t.content.firstElementChild!, old = screen.querySelector(':scope > .scr'), how = entering;
+  if (old && (!how || how === 'same-kind')) {
+    patch(old, next);
+    if (how) { const b = old.querySelector('.body'); b?.scrollTo({ top: 0, behavior: 'instant' }); if (b) nudgeIn(b, { opacity: 0 }, 200); }
+  } else {
+    document.querySelectorAll('.ghost:not(.out)').forEach((g) => g.remove());
+    if (old && how) {
+      // The tablet and the phone are different sizes, so their screens never overlap.
+      if (!$('#fit').classList.contains('tablet') && !['kitchen', 'college'].includes(kind(page))) ghost(old, how === 'back' ? 'back over' : how);
+      next.classList.add(`in-${how}`);
+      screen.classList.add('moving'); clearTimeout(movingT); movingT = window.setTimeout(() => { screen.classList.remove('moving'); screen.querySelector('.scr')?.classList.remove('in-fwd', 'in-back', 'in-fade'); }, 330);
+    }
+    screen.replaceChildren(next);
+  }
+  // A list that is still loading is scrolled back once it is long enough.
   const b = screen.querySelector<HTMLElement>('.body');
-  if (b && y) { b.style.scrollBehavior = 'auto'; b.scrollTop = y; b.style.scrollBehavior = ''; }
-  if (entering) { screen.firstElementChild?.classList.add('enter'); entering = false; }
+  if (b && place && b.scrollHeight > b.clientHeight) { b.scrollTo({ top: place, behavior: 'instant' }); place = 0; }
+  entering = null;
   after();
 }
 export function render() {
@@ -42,7 +87,11 @@ export function render() {
   $('#statusbar').classList.toggle('light', ['lock', 'kitchen', 'college'].includes(name));
   (routes[name] ?? routes.home)(rest.join('/'));
 }
-export const spinner = '<div class="scr"><div class="body empty"><span class="spin"></span></div></div>';
+/** The shape of what is coming, as Swiggy shows it, instead of a wheel. */
+const bone = (c = '') => `<i class="sk ${c}"></i>`;
+export const boneRows = (n: number) => Array.from({ length: n }, () => `<div class="sk-row"><span>${bone('w60')}${bone('w40')}</span>${bone('sq')}</div>`).join('');
+export const boneBill = `<div class="sk-bill">${bone('w60') + bone('w60') + bone()}</div>`;
+export const spinner = `<div class="scr"><div class="body sk-body">${bone('h')}${boneRows(5)}</div></div>`;
 
 screen.addEventListener('click', (e) => {
   const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act],[data-go],[data-back]');

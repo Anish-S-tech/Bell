@@ -1,5 +1,5 @@
 /** The student's world: the runs open on each lane, the cart, and their orders. All of it from the API. */
-import { api, arch, at, DEMO, NAME, rupees, toast } from './core';
+import { api, ApiError, arch, at, DEMO, NAME, plus, rupees } from './core';
 import type { Dish, Lane } from './understand';
 
 export interface MenuItem { id: string; name: string; category: string; pricePaise: number; mrpPaise: number | null; kitchenId: string; kitchenName: string; kitchenType: string; featured: boolean; isLight: boolean; unavailable: string | null }
@@ -36,14 +36,29 @@ export const nonVeg = (n: string) => /chicken|egg|mutton|fish/i.test(n);
 
 const swMap = new Map<string, SwMatch>(); // a dish on tonight's run → the same dish on Swiggy right now
 export const onSwiggy = (id: string) => swMap.get(id);
+/** Settles when the comparison with Swiggy is in. Menus do not wait for it; the cart does. */
+export let compared: Promise<void> = Promise.resolve();
+let onCompared: () => void = () => undefined;
+export const whenCompared = (f: () => void) => { onCompared = f; };
 
 /** A run to order from on this lane. A prototype never says "come back later". */
 export async function loadLane(l: Lane, runId: string | null = cart.lane === l ? cart.runId : null, fresh = false) {
   const r = await api<{ enabled: boolean; runId: string | null; timetable: Timetable | null; trigger: string | null; plate: Plate | null }>(`${DEMO}/open-run`, 'POST', { lane: l, ...(runId ? { runId } : l === 'L2' && S.night ? { weekday: S.night } : {}), ...(fresh ? { fresh } : {}) });
   const run = r.runId ? await fetch(`/runs/${r.runId}`).then((x) => x.json()) as Run : null;
   lanes[l] = { enabled: r.enabled, run, tt: r.timetable, trigger: r.trigger, plate: r.plate };
-  if (cart.lane === l && cart.runId && cart.runId !== r.runId) clearCart();
-  if (l !== 'L2' || !run) return;
+  // The cart moves to the run that is open now; only what that run does not sell is left behind.
+  if (cart.lane === l && cart.runId && cart.runId !== r.runId) {
+    if (!run) clearCart(); else { cart.runId = run.id; cart.code = null; cart.slot = null; for (const id of Object.keys(cart.lines)) if (!run.menu.some((m) => m.id === id && !m.unavailable)) delete cart.lines[id]; if (!cartCount()) clearCart(); saveCart(); }
+  }
+  if (l === 'L2' && run) { compared = compare(run); void compared.then(onCompared); }
+}
+/** Reasons that mean "that run has moved on", not "you did something wrong". */
+const MOVED = ['run_closed', 'run_full', 'kitchen_full', 'slot_full', 'bad_slot', 'not_found'];
+/** Does something on this lane's run; if that run has closed or filled meanwhile, does it on the next one. Nobody is told to come back later. */
+export async function onRun<T>(l: Lane, f: () => Promise<T>): Promise<T> {
+  try { return await f(); } catch (e) { if (!(e instanceof ApiError) || !MOVED.includes(e.code)) throw e; await loadLane(l, null); return f(); }
+}
+async function compare(run: Run) {
   try {
     const c = await api<{ dishes: { menuItemId: string; swiggy: SwMatch & { inStock: boolean } | null }[] }>(`/me/swiggy/compare/${run.id}?addressId=${ADDRESS}`);
     swMap.clear();
@@ -53,7 +68,8 @@ export async function loadLane(l: Lane, runId: string | null = cart.lane === l ?
 }
 export const dishes = (l: Lane) => (lanes[l].run?.menu ?? []).filter((m) => !m.unavailable && m.kitchenType !== 'instamart');
 export const extras = (l: Lane) => (lanes[l].run?.menu ?? []).filter((m) => !m.unavailable && m.kitchenType === 'instamart');
-export const findItem = (id: string) => { for (const l of LANES) { const m = lanes[l].run?.menu.find((x) => x.id === id); if (m) return { m, lane: l }; } return null; };
+/** The same dish can be on two lanes (biryani rides to the hostel, and is eaten at the restaurant): `first` says which is meant. */
+export const findItem = (id: string, first?: Lane) => { for (const l of first ? [first, ...LANES.filter((x) => x !== first)] : LANES) { const m = lanes[l].run?.menu.find((x) => x.id === id); if (m) return { m, lane: l }; } return null; };
 /** Nothing full on the menu tonight: the college's own dinner is the dinner. */
 export const sidesOnly = (l: Lane) => l === 'L2' && lanes.L2.plate?.mode === 'alongside';
 export const allDishes = (): Dish[] => LANES.flatMap((l) => [...dishes(l), ...extras(l)].map((m) => ({ id: m.id, name: m.name, category: m.category, pricePaise: m.pricePaise, isLight: m.isLight, lane: l })));
@@ -64,17 +80,29 @@ export function lead(l: Lane) {
   return said ?? d.find((m) => m.featured && m.category === 'meal') ?? d.find((m) => m.category === (l === 'L1' ? 'snack' : 'meal')) ?? d[0];
 }
 export const pointFor = (l: Lane, kitchenId?: string) => (l === 'L2' ? me?.pickupPoint : lanes[l].run?.pickupPoints.find((p) => p.kitchenId === kitchenId) ?? lanes[l].run?.pickupPoints[0]) ?? null;
-/** "Tonight", "Tomorrow" or the weekday the run really is on. */
-export function day(l: Lane) {
-  const t = lanes[l].tt; if (!t) return '';
-  const d = (x: Date) => x.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-  const r = new Date(t.ready), now = new Date();
-  if (d(r) === d(now)) return l === 'L2' ? 'Tonight' : 'Today';
-  if (d(r) === d(new Date(+now + 86_400_000))) return l === 'L2' ? 'Tomorrow night' : 'Tomorrow';
-  return r.toLocaleDateString('en-IN', { weekday: 'long', timeZone: 'Asia/Kolkata' });
-}
+/** The prototype's phone lives on the run's own day, whatever day and hour it is being shown. */
+export const day = (l: Lane) => (lanes[l].tt ? (l === 'L2' ? 'Tonight' : 'Today') : '');
+/** The time on the student's phone while choosing: early evening for the hostel, just before the break, about lunch when going out. */
+export const phoneNow = (l: Lane, tt = lanes[l].tt) => (!tt ? null : l === 'L2' ? new Date(tt.opens) : plus(tt.lock, l === 'L1' ? -2 : -15));
+/** Minutes from now, on the student's phone. */
+export const inMin = (l: Lane, t: string) => Math.max(1, Math.round((+new Date(t) - +(phoneNow(l) ?? new Date(t))) / 60_000));
+/** When it is in your hands, in the fewest words. */
+export const when = (l: Lane) => (!lanes[l].tt ? '' : l === 'L2' ? at(lanes[l].tt!.ready) : l === 'L1' ? `${inMin(l, lanes[l].tt!.ready)} min` : 'Any time');
 export const readyTime = (l: Lane) => (lanes[l].tt ? at(lanes[l].tt!.ready) : '');
 export const lockTime = (l: Lane) => (lanes[l].tt ? at(lanes[l].tt!.lock) : '');
+
+// ---------- things that go together, ordered in one tap ----------
+export interface Combo { key: string; lane: Lane; items: MenuItem[]; pricePaise: number }
+const PAIRS: Record<Lane, [RegExp, RegExp][]> = {
+  L2: [[/^chicken biryani/i, /^energy/i], [/^veg biryani/i, /^masala buttermilk/i], [/^egg roll/i, /^iced coffee/i], [/^chicken 65 \(side/i, /^energy/i], [/^gulab/i, /^iced coffee/i]],
+  L1: [[/^samosa/i, /^tea/i], [/^masala puff/i, /^filter coffee/i], [/^veg sandwich/i, /^lemon/i]],
+  L3: [[/^chicken biryani/i, /^chicken 65/i]],
+};
+export function combos(l: Lane): Combo[] {
+  const all = [...dishes(l), ...extras(l)];
+  return PAIRS[l].map(([a, b]) => [all.find((m) => a.test(m.name)), all.find((m) => b.test(m.name))]).filter((p): p is MenuItem[] => !!p[0] && !!p[1])
+    .slice(0, 3).map((items) => ({ key: `${lanes[l].run!.id}:${items.map((m) => m.id).join('+')}`, lane: l, items, pricePaise: items.reduce((a, m) => a + m.pricePaise, 0) }));
+}
 
 // ---------- cart: one lane, one kitchen ----------
 export interface Cart { lane: Lane; runId: string | null; kitchenId: string | null; lines: Record<string, number>; slot: string | null; now: boolean; code: string | null; credit: boolean }
@@ -82,17 +110,20 @@ const none = (): Cart => ({ lane: 'L2', runId: null, kitchenId: null, lines: {},
 export let cart: Cart = { ...none(), ...JSON.parse(sessionStorage.getItem('huddle.cart') ?? '{}') };
 export const saveCart = () => sessionStorage.setItem('huddle.cart', JSON.stringify(cart));
 export function clearCart() { cart = none(); saveCart(); }
-export const cartLines = () => Object.entries(cart.lines).map(([id, q]) => ({ m: findItem(id)?.m as MenuItem, q })).filter((l) => l.m);
+export const cartLines = () => Object.entries(cart.lines).map(([id, q]) => ({ m: findItem(id, cart.lane)?.m as MenuItem, q })).filter((l) => l.m);
 export const cartCount = () => Object.values(cart.lines).reduce((a, q) => a + q, 0);
-export function add(id: string, d: number) {
-  const f = findItem(id); if (!f) return;
-  const { m, lane } = f, extra = m.kitchenType === 'instamart', main = cartLines().find((x) => x.m.kitchenType !== 'instamart');
-  if (cart.lane !== lane && cartCount()) { clearCart(); toast(`New cart: ${WAY[lane].verb.toLowerCase()}`); }
-  if (!extra && main && main.m.kitchenId !== m.kitchenId) {
-    if (d < 0) return;
-    for (const x of cartLines()) if (x.m.kitchenType !== 'instamart') delete cart.lines[x.m.id];
-    toast(`One kitchen per bag: now ${m.kitchenName}`);
-  }
+/** What would have to leave the cart for this dish to go in: another place's order, or another restaurant's dishes. */
+export function clash(id: string, l: Lane): { from: string; why: 'place' | 'kitchen' } | null {
+  const f = findItem(id, l), main = cartLines().find((x) => x.m.kitchenType !== 'instamart'); if (!f || !cartCount()) return null;
+  if (cart.lane !== f.lane) return { from: WAY[cart.lane].verb.toLowerCase(), why: 'place' };
+  return f.m.kitchenType !== 'instamart' && main && main.m.kitchenId !== f.m.kitchenId ? { from: main.m.kitchenName, why: 'kitchen' } : null;
+}
+export function add(id: string, d: number, l: Lane = cart.lane) {
+  const f = findItem(id, l); if (!f) return;
+  const { lane } = f, c = clash(id, l);
+  if (c && d < 0) return;
+  if (c?.why === 'place') clearCart();
+  if (c?.why === 'kitchen') for (const x of cartLines()) if (x.m.kitchenType !== 'instamart') delete cart.lines[x.m.id];
   cart.lane = lane; cart.runId = lanes[lane].run!.id;
   const q = Math.max(0, Math.min(10, (cart.lines[id] ?? 0) + d));
   if (q) cart.lines[id] = q; else delete cart.lines[id];

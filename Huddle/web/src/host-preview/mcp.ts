@@ -17,7 +17,7 @@ interface Rpc { id?: number | string; method?: string; params?: { message?: stri
 export class Connection {
   private session: string | null = null;
   private n = 0;
-  constructor(private client: string, private token: () => Promise<string>, private lost: () => void = () => undefined) {}
+  constructor(private client: string, private token: () => Promise<string>, private lost: () => void = () => undefined, /** Signs itself in again when a token runs out. */ private renews = false) {}
 
   private async post(body: object) {
     const h: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: `Bearer ${await this.token()}`, 'MCP-Protocol-Version': '2025-06-18' };
@@ -63,7 +63,7 @@ export class Connection {
     if (!this.session) await this.open();
     let res: { structuredContent?: any; content?: { text?: string }[]; isError?: boolean };
     try { res = await this.request('tools/call', { name, arguments: args }, ask); } catch (e) {
-      if ((e as ToolError).code !== 'session') throw e;
+      if ((e as ToolError).code !== 'session' && !(this.renews && (e as ToolError).code === 'signed_out')) throw e;
       await this.open(); res = await this.request('tools/call', { name, arguments: args }, ask);
     }
     arch.flow(['app-as', 'as-mcp', 'mcp-api'], `MCP · ${name}`, `${this.client} calls ${name} on ${NAME}'s MCP server`);
@@ -74,7 +74,7 @@ export class Connection {
 }
 
 let minted: Promise<string> | null = null;
-export const inApp = new Connection('ask-huddle-in-swiggy', () => (minted ??= api<{ token: string }>(`${DEMO}/mcp-token`, 'POST').then((r) => r.token)), () => { minted = null; });
+export const inApp = new Connection('ask-huddle-in-swiggy', () => (minted ??= api<{ token: string }>(`${DEMO}/mcp-token`, 'POST').then((r) => r.token)), () => { minted = null; }, true);
 
 // ---------- an assistant of the student's own: OAuth 2.1 with PKCE ----------
 const KEY = 'huddle.oauth', CALLBACK = `${location.origin}/assistant-callback.html`;

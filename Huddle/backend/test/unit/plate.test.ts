@@ -44,4 +44,12 @@ describe('the plate rule: sell what the college is not already serving', () => {
     expect(body).toContain('Gulab jamun (2) ₹30 and Iced coffee ₹45, at your hostel by 10:15 PM. Order by 9:00 PM.');
     expect(validateMessage(body, ['Chicken biryani', 'raita'])).toEqual({ ok: true });
   });
+  it('any other night leads with biryani and a cold drink in one order', () => {
+    const item = (name: string, category: string, pricePaise: number) => ({ name, category, pricePaise });
+    const input = { runName: 'Night run', lane: 'L2' as const, readyAt: istAt('2026-12-22', '22:15'), windowEndAt: istAt('2026-12-22', '22:25'), lockAt: istAt('2026-12-22', '21:00'), menuFactor: 0.9, examWeek: true, dayOfMonth: 22, isoWeekday: 2,
+      items: [item('Masala buttermilk', 'drink', 1500), item('Egg roll', 'meal', 4900), item('Energy drink', 'drink', 8900), item('Veg biryani', 'meal', 11000), item('Chicken biryani', 'meal', 15000)] };
+    expect(pickRule(input)).toBe('meal_and_drink');
+    expect(buildRunMessage(input).body).toBe('Chicken biryani ₹150 + Energy drink ₹89 in one order, at your hostel by 10:15 PM. Order by 9:00 PM.');
+    expect(pickRule({ ...input, items: input.items.filter((x) => x.category !== 'drink') })).toBe('exam_late_run');
+  });
 });

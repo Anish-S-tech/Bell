@@ -2,7 +2,7 @@
  * The Swiggy partner's phone: one trip, from the offer to the photo at the desk. Every tap sends the
  * signed job event Swiggy's delivery app would send, so the student's map moves with this one.
  */
-import { api, arch, at, DEMO, esc, screen, toast, wait } from './core';
+import { api, arch, at, DEMO, esc, everyFrame, screen, toast, wait } from './core';
 import { active, loading, world } from './crew';
 import { buildMap, type Pt } from './map';
 import { act, onLeave, page, paint, route } from './shell';
@@ -13,7 +13,7 @@ interface Trip { status: string; desk: Pt | null; stops: Stop[] }
 type Map = ReturnType<typeof buildMap>;
 let trip: Trip | null = null, stage = '', online = true, busy = false;
 let nav: { geo: Map; from: number; sent: number } | null = null;
-const RIDE_MS = 14_000, H = 846;
+const RIDE_MS = 9_000, H = 846;
 const km = (m: number) => (m >= 950 ? `${(m / 1000).toFixed(1)} km` : `${Math.max(10, Math.round(m / 10) * 10)} m`);
 const bagsOf = (t: Trip) => [...new Set(t.stops.flatMap((s) => s.bagCodes))];
 const post = (step: string, where?: number) => api<Trip>(`${DEMO}/orders/${S.orders.L2}/trip`, 'POST', { step, ...(where === undefined ? {} : { at: where }) });
@@ -78,7 +78,7 @@ export async function rider() {
   trip = id && st && !['pending_payment', 'open'].includes(st) ? await api<Trip>(`${DEMO}/orders/${id}/trip`).catch(() => null) : null;
   draw();
 }
-route('rider', () => { stage = ''; const tick = setInterval(frame, 33); onLeave(() => { clearInterval(tick); nav = null; }); return rider(); });
+route('rider', () => { stage = ''; const stop = everyFrame(frame); onLeave(() => { stop(); nav = null; }); return rider(); });
 const step = (s: NonNullable<typeof S.trip>['step'], got = S.trip?.got ?? []) => { S.trip = { id: S.orders.L2!, step: s, got }; save(); };
 /** One tap, one signed dispatch event. */
 const tap = (f: () => Promise<unknown>) => async () => { if (busy) return; busy = true; try { await f(); } catch (e) { toast((e as Error).message); } busy = false; await world.sync(); await rider(); };

@@ -14,7 +14,7 @@ import { type Dish, type Lane, matches, type Meaning, understand } from './under
 
 type Where = 'ask' | 'ai';
 interface Msg { who: 'me' | 'bot'; html: string; tools?: { name: string; args: unknown; out: unknown }[] }
-interface Memory { msgs: Msg[]; shown: Dish[]; quote: { dish: Dish; quantity: number } | null; lane: Lane | null }
+interface Memory { msgs: Msg[]; shown: Dish[]; quote: { dish: Dish; also?: Dish[]; quantity: number } | null; lane: Lane | null }
 const fresh = (): Memory => ({ msgs: [], shown: [], quote: null, lane: null });
 const saved = (k: string): Memory => ({ ...fresh(), ...JSON.parse(sessionStorage.getItem(k) ?? '{}') });
 const all: Record<Where, Memory> = { ask: saved('huddle.ask'), ai: saved('huddle.ai') };
@@ -33,7 +33,7 @@ function chips(): string[] {
   const o = orderOf();
   if (o) return ["Where's my order?", ...(o.s.status === 'open' ? ['Cancel it'] : ['Can a friend collect it?']), 'How much have I saved?'];
   if (mem.shown.length) return ['Something cheaper', 'Only veg', 'Something else'];
-  return [sidesOnly('L2') ? 'What goes with biryani?' : 'Dinner under ₹100', 'Something to stay awake', 'A snack at the canteen', 'How is this different?'];
+  return [sidesOnly('L2') ? 'What goes with biryani?' : 'Biryani and an energy drink', 'Something to stay awake', 'A snack at the canteen', 'How is this different?'];
 }
 const nowIs = (l: Lane, s: string, ready: boolean) => (s === 'open' ? 'placed' : s === 'at_handover' && !ready ? 'just in, not quite ready' : s === 'pending_payment' ? 'waiting for payment' : statusLine(s, l, ready).toLowerCase());
 /** The opening line, and the answer to "hi": what matters to this student at this moment. */
@@ -48,7 +48,7 @@ function hello(): string {
 function chat(top: string, hint: string) {
   const msgs: Msg[] = mem.msgs.length ? mem.msgs : [{ who: 'bot', html: where === 'ai' ? 'Huddle is connected. What do you feel like eating?' : hello() }];
   const tools = (m: Msg) => (m.tools?.length ? `<details class="used"><summary>${MARK}Used ${NAME} · ${m.tools.length} step${m.tools.length > 1 ? 's' : ''}</summary>${m.tools.map((t) => `<details class="tool"><summary><i>MCP</i>${esc(t.name)}</summary><pre>→ ${esc(JSON.stringify(t.args))}\n← ${esc(JSON.stringify(t.out, null, 1).slice(0, 900))}</pre></details>`).join('')}</details>` : '');
-  const q = asked && `<div class="msg bot"><div class="okc-card"><small>${MARK}${NAME} is asking you</small><p>${esc(asked.message)}</p><div><button class="stop sm" data-act="reply" data-yes="0">No</button><button class="go sm grow" data-act="reply" data-yes="1">${esc(asked.title)}</button></div></div></div>`;
+  const q = asked && `<div class="msg bot"><div class="okc-card"><small>${MARK}${NAME} is asking you</small><p>${esc(asked.message)}</p><div>${/cancel/i.test(asked.title) ? '<button class="alt sm" data-act="reply" data-yes="0">Keep it</button><button class="stop solid sm grow" data-act="reply" data-yes="1">' : '<button class="stop sm" data-act="reply" data-yes="0">No</button><button class="go sm grow" data-act="reply" data-yes="1">'}${esc(asked.title)}</button></div></div></div>`;
   paint(`
     <div class="scr ask ${where}">${top}
       <div class="body chat" id="chat">${msgs.map((m) => `<div class="msg ${m.who}">${tools(m)}<div class="bubble">${m.html}</div></div>`).join('')}
@@ -57,7 +57,7 @@ function chat(top: string, hint: string) {
         <form class="ask-in" id="askForm"><input id="askText" aria-label="Message" placeholder="${hint}" autocomplete="off"/><button aria-label="Send">${I.send}</button></form></div>
     </div>`);
   const c = $('#chat'); c.style.scrollBehavior = 'auto'; c.scrollTop = c.scrollHeight;
-  $<HTMLFormElement>('#askForm').onsubmit = (e) => { e.preventDefault(); const v = $<HTMLInputElement>('#askText').value.trim(); if (v) void say(v); };
+  $<HTMLFormElement>('#askForm').onsubmit = (e) => { e.preventDefault(); const i = $<HTMLInputElement>('#askText'), v = i.value.trim(); if (!v || (thinking && !asked)) return; i.value = ''; void say(v); };
 }
 route('ask', () => {
   use('ask');
@@ -129,9 +129,9 @@ const show = (list: Dish[], text: string) => { mem.shown = list.slice(0, 3); mem
 const whenWhere = (l: Lane) => (l === 'L3' ? `${esc(day(l))} from ${readyTime(l)}, at the restaurant` : `${esc(day(l))} ${readyTime(l)}, ${l === 'L2' ? `at ${esc(desk())}` : 'on the canteen shelf'}`);
 
 /** Prices it, then asks Huddle to place it. Huddle's server puts the total to the student; only a yes places it. */
-async function order(d: Dish, quantity: number, call: Call) {
-  const what = { run_id: lanes[d.lane].run!.id, items: [{ menu_item_id: d.id, quantity }], pickup_point_id: pointFor(d.lane, findItem(d.id)?.m.kitchenId)?.id };
-  mem.quote = { dish: d, quantity }; mem.lane = d.lane;
+async function order(d: Dish, quantity: number, call: Call, also: Dish[] = []) {
+  const what = { run_id: lanes[d.lane].run!.id, items: [{ menu_item_id: d.id, quantity }, ...also.map((x) => ({ menu_item_id: x.id, quantity: 1 }))], pickup_point_id: pointFor(d.lane, findItem(d.id, d.lane)?.m.kitchenId)?.id };
+  mem.quote = { dish: d, also, quantity }; mem.lane = d.lane;
   const q = await call('quote_order', what), r = await call('place_order', what);
   if (!r.order) throw new Error(r.message ?? 'not placed');
   mem.quote = null; mem.shown = [];
@@ -152,7 +152,7 @@ async function answer(m: Meaning, call: Call): Promise<string> {
     case 'help': return `Tell me what you feel like, a budget, or where you'll be. I can also track, cancel, or tell you what you've saved.${o ? " You have an order on the way, so you can ask about that too." : ''}`;
     case 'yes': {
       if (!mem.quote) return o ? `Your order is ${esc(nowIs(o.l, o.s.status, o.s.readySent))}.` : 'Tell me a dish, and I\'ll price it.';
-      return order(mem.quote.dish, mem.quote.quantity, call);
+      return order(mem.quote.dish, mem.quote.quantity, call, mem.quote.also);
     }
     case 'no': mem.quote = null; return 'No problem. Tell me if something else sounds good.';
     case 'status': {
@@ -216,7 +216,8 @@ async function answer(m: Meaning, call: Call): Promise<string> {
     case 'food': {
       if (m.dish) {
         if (!lanes[m.dish.lane].run) return 'That one is switched off by your college right now.';
-        if (m.wantsOrder) return order(m.dish, m.quantity, call);
+        // Two things named together are an order. Huddle's server still asks before it places anything.
+        if (m.wantsOrder || m.also.length) return order(m.dish, m.quantity, call, m.also);
         await call('run_menu', { run_id: lanes[m.dish.lane].run!.id });
         mem.lane = m.dish.lane;
         const one = show([m.dish], `${whenWhere(m.dish.lane)}:`);
@@ -228,10 +229,10 @@ async function answer(m: Meaning, call: Call): Promise<string> {
       if (m.time) {
         const r = await call('snap_to_run', { lane: l, time: m.time });
         if (!r.run) return `Nothing near that time. ${WAY[l].verb} is at ${readyTime(l)}.`;
+        const ready = () =>  new Date(lanes[l].tt!.ready).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }), min = (x: string) => Number(x.slice(0, 2)) * 60 + Number(x.slice(3)), far = () => Math.abs(min(ready()) - min(m.time!)) > 20;
         // Show the run at the time they asked for; say so plainly when that one can't be booked.
-        await loadLane(l, r.run.id);
-        const t = new Date(lanes[l].tt!.ready).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }), min = (x: string) => Number(x.slice(0, 2)) * 60 + Number(x.slice(3));
-        if (Math.abs(min(t) - min(m.time)) > 20) near = 'The nearest I can book. ';
+        if (far()) await loadLane(l, r.run.id);
+        if (far()) near = 'The nearest I can book. ';
       } else if (lanes[l].run) await call('run_menu', { run_id: lanes[l].run!.id });
       let list = matches(m, allDishes(), l);
       if (!list.length) { const other = (['L2', 'L1', 'L3'] as Lane[]).find((x) => x !== l && matches(m, allDishes(), x).length); if (other) { l = other; list = matches(m, allDishes(), l); } }

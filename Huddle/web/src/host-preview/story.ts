@@ -3,21 +3,21 @@
  * nobody is tapping (the kitchen cooks, the partner rides). "Play" presses the same buttons a person
  * would; there is nothing it can do that a hand cannot.
  */
-import { $, api, arch, at, DEMO, plus, screen, toast, wait } from './core';
+import { $, api, arch, at, DEMO, hide, plus, reveal, screen, toast, wait } from './core';
 import { active, connect, kitchen, late } from './crew';
 import { rider } from './rider';
 import { forget } from './ask';
 import { disconnect } from './mcp';
 import { afterRender, go, page, render } from './shell';
-import { cart, cartCount, cartLines, clearCart, ENDED, extras, LANES, lanes, lead, type Live, live, loadLane, S, save, seen, sidesOnly, startOver, WAY } from './store';
+import { cart, cartCount, cartLines, clearCart, ENDED, extras, LANES, lanes, combos, lead, type Live, live, loadLane, phoneNow, S, save, seen, sidesOnly, startOver, WAY } from './store';
 import { friendsLeft, joining, listen, quickOrder, refreshTrack, ride } from './student';
 import { emptySwiggyCart } from './swiggy';
 import type { Lane } from './understand';
 
 const ROLES: [string, string][] = [['student', 'Student'], ['kitchen', 'Kitchen'], ['rider', 'Rider'], ['college', 'College'], ['ai', 'AI assistant']];
 const OTHERS = ROLES.slice(1).map(([id]) => id);
-let lastStudent = sessionStorage.getItem('huddle.student') ?? 'home', play = false, busy = false;
-const toRole = (id: string) => go(id === 'student' ? lastStudent : id);
+let lastStudent = sessionStorage.getItem('huddle.student') ?? 'home', play = false, busy = false, last = 0;
+const toRole = (id: string) => { hide($('#toast')); go(id === 'student' ? lastStudent : id); };
 /** Another night: the college serves something else, so the run sells something else. */
 async function night(n: number) { S.night = n; S.lane = 'L2'; save(); clearCart(); await loadLane('L2', null); go('lane/L2'); }
 
@@ -73,15 +73,14 @@ function moved(l: Lane, from: string | undefined, to: string) {
   plan(l);
   // That run has closed, so the menus move on to the next one.
   if (from === 'open' && !ENDED.includes(to)) void loadLane(l, null);
-  if (ENDED.includes(to)) $('#push').hidden = true;
-  if (['home', 'hub', 'food'].includes(page)) render(); else void refreshTrack?.();
+  if (ENDED.includes(to)) hide($('#push'));
+  if (['home', 'food'].includes(page)) render(); else void refreshTrack?.();
 }
 let pushT = 0;
 function push(t: string, id: string) {
-  const p = $('#push'); $('#pushText').textContent = t; p.hidden = false;
-  p.style.animation = 'none'; void p.offsetWidth; p.style.animation = '';
-  p.onclick = () => { p.hidden = true; go(`track/${id}`); };
-  clearTimeout(pushT); pushT = window.setTimeout(() => (p.hidden = true), 4500);
+  const p = $('#push'); $('#pushText').textContent = t; reveal(p);
+  p.onclick = () => { hide(p); go(`track/${id}`); };
+  clearTimeout(pushT); pushT = window.setTimeout(() => hide(p), 4500);
 }
 
 // ---------- play: the next thing a person would tap ----------
@@ -90,13 +89,14 @@ function next(): string | (() => unknown) | null {
   const q = (s: string) => (screen.querySelector(s) ? s : null);
   if (screen.querySelector('.scanner, .pay-state')) return null;
   if (q('.pay-go')) return '.pay-go';
+  if (q('.sheet .go.yes')) return '.sheet .go.yes';
   const l = S.lane, st = live[l]?.status, mine = active(l), [name, arg] = page.split('/');
   switch (name) {
     case 'lock': return '.lk-n';
     case 'home': return q('.live') ?? '.tile.hd';
-    case 'hub': return q('.live') ?? `[data-go="lane/${l}"]`;
     case 'lane': {
       const x = arg as Lane, star = extras(x).find((m) => /energy/i.test(m.name)), d = lead(x) ?? star;
+      if (!cartCount() && combos(x).length) return '[data-act="combo"]';
       if (!(cartCount() && cart.lane === x)) return d ? `[data-act="inc"][data-id="${d.id}"]` : null;
       if (x === 'L2' && star && !cartLines().some((y) => y.m.kitchenType === 'instamart')) return `.plus[data-id="${star.id}"]`;
       return '.cartbar';
@@ -135,7 +135,7 @@ async function tap(sel: string) {
 const startLane = (l: Lane) => { S.lane = l; save(); go(active(l) ? `track/${S.orders[l]}` : `lock/${l}`); };
 
 // ---------- everything the plan promised, each one tap away ----------
-const dinner = async () => { if (sidesOnly('L2')) { S.night = 4; save(); clearCart(); await loadLane('L2', null); } };
+const dinner = async () => { if (sidesOnly('L2')) { S.night = 0; save(); clearCart(); await loadLane('L2', null); } };
 const orderNow = async (l: Lane, until: string[] = ['open']) => {
   S.lane = l;
   if (!active(l) || ![...until, 'open'].includes(live[l]!.status)) { toast('Placing a real order to show this…'); await quickOrder(l); }
@@ -144,6 +144,7 @@ const orderNow = async (l: Lane, until: string[] = ['open']) => {
 };
 async function withCart(l: Lane) {
   if (l === 'L2') { await dinner(); if (cartLines().some((x) => x.m.kitchenType === 'instamart')) clearCart(); }
+  if (cart.lane !== l) clearCart();
   S.lane = l; save(); go(`lane/${l}`);
   if (!(cartCount() && cart.lane === l)) { const d = lead(l); if (d) { await wait(350); await tap(`.add[data-id="${d.id}"]`); } }
   await wait(250); go('cart');
@@ -152,7 +153,7 @@ const track = (l: Lane) => go(`track/${S.orders[l]}`);
 const PLAN: [string, string, string, () => unknown][] = [
   ['trigger', 'The message', 'One push, when dinner is on their mind', () => startFresh('L2')],
   ['plate', 'Follows the college menu', 'Biryani night: only what goes with it', () => night(7)],
-  ['L2', 'Delivery to the hostel', 'One bike for the whole run', async () => { await dinner(); S.lane = 'L2'; go('lane/L2'); }],
+  ['L2', 'Biryani + energy drink', 'Two counters, one order, one bike', async () => { await dinner(); S.lane = 'L2'; go('lane/L2'); }],
   ['packs', 'Instamart on the run', 'Energy drink ₹89, not ₹100', async () => { S.lane = 'L2'; clearCart(); go('lane/L2'); await wait(400); const m = extras('L2').find((x) => /energy/i.test(x.name)); if (m) await tap(`.plus[data-id="${m.id}"]`); await wait(300); go('cart'); }],
   ['L1', 'Canteen pickup', 'Skip the queue at the break', () => { S.lane = 'L1'; go('lane/L1'); }],
   ['slots', 'Five-minute slots', 'A limit on each, so it never jams', () => withCart('L1')],
@@ -181,7 +182,8 @@ function clock() {
   const [name, arg] = page.split('/'), shopping = ['lock', 'lane'].includes(name), l = (shopping && arg ? arg : name === 'rider' ? 'L2' : S.lane) as Lane;
   const tt = (shopping ? null : S.orders[l] && S.times[l]) || lanes[l].tt, st = shopping ? undefined : live[l]?.status;
   if (!tt) return '9:41';
-  const t = { open: plus(tt.opens, 12), locked: l === 'L3' ? plus(tt.ready, -10) : tt.lock, packed: tt.sealed, in_transit: plus(tt.sealed, 3), at_handover: live[l]?.readySent ? tt.ready : l === 'L2' ? tt.desk : plus(tt.ready, -2), collected: plus(tt.ready, 3) }[st ?? ''] ?? tt.opens;
+  const start = phoneNow(l, tt)!;
+  const t = { open: plus(start, l === 'L1' ? 1 : 12), locked: l === 'L3' ? plus(tt.ready, -10) : tt.lock, packed: tt.sealed, in_transit: plus(tt.sealed, 3), at_handover: live[l]?.readySent ? tt.ready : l === 'L2' ? tt.desk : plus(tt.ready, -2), collected: plus(tt.ready, 3) }[st ?? ''] ?? start;
   return at(t).replace(/ [AP]M/, '');
 }
 function draw() {
@@ -218,7 +220,7 @@ export async function startStory(fit: () => void) {
     }
     fit(); draw();
   });
-  $('#play').onclick = () => { play = !play; draw(); };
+  $('#play').onclick = () => { play = !play; last = Date.now(); draw(); };
   $('#again').onclick = () => { play = false; void again(); };
   $('#who').onclick = (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-who]'); if (b) { play = false; toRole(b.dataset.who!); } };
   $('#planBtn').onclick = () => { panel('#plan', $('#plan').hidden); panel('#engine', false); };
@@ -232,7 +234,7 @@ export async function startStory(fit: () => void) {
   };
   await Promise.allSettled(LANES.filter((l) => S.orders[l]).map(async (l) => { live[l] = await api<Live>(`${DEMO}/orders/${S.orders[l]}`); plan(l); }));
   setInterval(() => { if (LANES.some(active)) void sync(); }, 2500);
-  let last = 0;
+  last = 0;
   setInterval(() => {
     // Somebody has to cook and ride. An open sheet (cancel, send a friend) holds the clock.
     if (!busy && !screen.querySelector('.sheet')) for (const l of LANES) if (due[l] && Date.now() >= due[l]! && !moving.has(l) && !byHand(l)) void advance(l);
