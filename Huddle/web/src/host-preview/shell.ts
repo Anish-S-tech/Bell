@@ -29,12 +29,13 @@ export function go(p: string, replace = false, move?: Move) {
   if (p === 'hub') { p = 'lane/L2'; if (kind(page) !== 'lane') move ??= 'fade'; }
   if (p !== page) {
     // "Add more" from the cart returns to the menu it came from: that is going back, not deeper.
-    const returns = !replace && trail[trail.length - 1] === p && !TABS.includes(kind(p));
-    if (kind(page) === 'lane' && kind(p) === 'lane') side = Math.sign(WAYS.indexOf(p) - WAYS.indexOf(page)) * 28;
+    // Inside and outside are two sides of one screen, so switching is never "back" and never adds a step to it.
+    const sides = kind(page) === 'lane' && kind(p) === 'lane', returns = !replace && !sides && trail[trail.length - 1] === p && !TABS.includes(kind(p));
+    side = sides && (page === 'lane/L1') !== (p === 'lane/L1') ? (p === 'lane/L1' ? -1 : 1) : 0;
     places.set(page, screen.querySelector('.body')?.scrollTop ?? 0);
     entering = move ?? (returns ? 'back' : moveTo(p));
     // The kitchen, the rider and the others are other people: the student's Back never leads to them.
-    if (returns) trail.pop(); else if (!replace && page && ![page, p].some((x) => ROLES.includes(kind(x)))) trail.push(page);
+    if (returns) trail.pop(); else if (!replace && !sides && page && ![page, p].some((x) => ROLES.includes(kind(x)))) trail.push(page);
     place = entering === 'back' ? places.get(p) ?? 0 : 0;
   }
   page = p;
@@ -64,14 +65,33 @@ export function dismiss(el: Element) { if (el.parentElement === screen) ghost(el
 let movingT = 0;
 /** Inside college is on the left, outside on the right: the menu comes in from the side that was tapped. */
 let side = 0;
-const WAYS = ['lane/L1', 'lane/L2', 'lane/L3'];
+/** Both menus are on screen for the move, fully solid, so nothing fades or goes blank. */
+function swipe(old: Element, next: Element, dir: number) {
+  old.querySelector(':scope > .leaving')?.remove();
+  const out = old.querySelector<HTMLElement>(':scope > .body')!, into = next.querySelector<HTMLElement>(':scope > .body')!, y = out.scrollTop;
+  const a = document.createElement('i'), b = document.createElement('i');
+  out.replaceWith(a); into.replaceWith(b);
+  patch(old, next);
+  a.replaceWith(into);
+  if (calm.matches) return;
+  out.querySelectorAll('[id]').forEach((x) => x.removeAttribute('id'));
+  out.classList.add('leaving'); out.inert = true;
+  Object.assign(out.style, { top: `${into.offsetTop}px`, height: `${into.offsetHeight}px` });
+  into.after(out); out.scrollTop = y;
+  const how = { duration: 300, easing: 'cubic-bezier(.3, .8, .3, 1)' };
+  into.animate([{ transform: `translateX(${dir * 100}%)` }, {}], how);
+  const gone = out.animate([{}, { transform: `translateX(${dir * -100}%)` }], { ...how, fill: 'forwards' });
+  gone.onfinish = () => out.remove(); setTimeout(() => out.remove(), 400);
+}
 /** A new screen moves in; a repaint of the same one changes only what is different. */
 export function paint(html: string) {
   const t = document.createElement('template'); t.innerHTML = html.trim();
   const next = t.content.firstElementChild!, old = screen.querySelector(':scope > .scr'), how = entering;
   if (old && (!how || how === 'same-kind')) {
-    patch(old, next);
-    if (how) { const b = old.querySelector('.body'); b?.scrollTo({ top: 0, behavior: 'instant' }); if (b) nudgeIn(b, side ? { transform: `translateX(${side}px)`, opacity: .4 } : { opacity: 0 }, side ? 260 : 200); side = 0; }
+    const flip = how && side && old.querySelector(':scope > .body') && next.querySelector(':scope > .body');
+    if (flip) swipe(old, next, side); else patch(old, next);
+    if (how && !flip) { const b = old.querySelector('.body'); b?.scrollTo({ top: 0, behavior: 'instant' }); if (b && kind(page) !== 'lane') nudgeIn(b, { opacity: 0 }, 200); }
+    side = 0;
   } else {
     document.querySelectorAll('.ghost:not(.out)').forEach((g) => g.remove());
     if (old && how) {

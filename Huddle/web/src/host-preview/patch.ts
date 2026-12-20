@@ -24,14 +24,16 @@ function attrs(a: Element, b: Element) {
 /** Makes `a` the same as `b`. Nodes new to the screen are moved over from `b`. */
 export function patch(a: Element, b: Element) {
   attrs(a, b);
-  let x: ChildNode | null = a.firstChild;
+  // The menu sliding away is not part of the screen any more.
+  const skip = (n: ChildNode | null): ChildNode | null => (n instanceof HTMLElement && n.classList.contains('leaving') ? skip(n.nextSibling) : n);
+  let x: ChildNode | null = skip(a.firstChild);
   const want = [...b.childNodes];
   want.forEach((y, i) => {
     if (x && !same(x, y)) {
       // Something before it went away?
-      let later = x.nextSibling;
-      while (later && !same(later, y)) later = later.nextSibling;
-      if (later) while (x !== later) { const gone: ChildNode = x!; x = gone.nextSibling; gone.remove(); }
+      let later = skip(x.nextSibling);
+      while (later && !same(later, y)) later = skip(later.nextSibling);
+      if (later) while (x !== later) { const gone: ChildNode = x!; x = skip(gone.nextSibling); gone.remove(); }
     }
     if (!x) { a.append(y); return; }
     if (!same(x, y)) {
@@ -43,9 +45,9 @@ export function patch(a: Element, b: Element) {
     if (y.nodeType === Node.TEXT_NODE) {
       if (x.nodeValue !== y.nodeValue) { x.nodeValue = y.nodeValue; if (a.matches(TICKS)) nudgeIn(a, { opacity: 0.35, translate: '0 4px' }); }
     } else if (x instanceof Element) patch(x, y as Element);
-    x = x.nextSibling;
+    x = skip(x.nextSibling);
   });
-  while (x) { const gone: ChildNode = x; x = gone.nextSibling; gone.remove(); }
+  while (x) { const gone: ChildNode = x; x = skip(gone.nextSibling); gone.remove(); }
   if (a instanceof HTMLSelectElement) { const on = a.querySelector<HTMLOptionElement>('option[selected]'); if (on) a.value = on.value; }
 }
 export function patchInner(el: Element, html: string) {

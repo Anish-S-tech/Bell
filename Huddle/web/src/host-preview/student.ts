@@ -112,6 +112,14 @@ const prices = new Map<string, Quote>(); // what each pair costs, delivered
 const comboBody = (c: Combo) => ({ runId: lanes[c.lane].run!.id, handoverPointId: pointFor(c.lane, c.items[0].kitchenId)?.id, items: c.items.map((m) => ({ menuItemId: m.id, quantity: 1 })), useCredits: true });
 const priceOf = async (c: Combo) => { const q = await onRun(c.lane, () => api<Quote>('/orders/quote', 'POST', comboBody(c))); prices.set(c.key, q); return q; };
 /** Priced as the page opens, so one tap is enough to reach the payment. */
+/** Photos, prices and Last-Bite for both sides, ready before the student switches. */
+const photos = new Map<string, HTMLImageElement>();
+function warm() {
+  for (const l of LANES) {
+    for (const m of [...dishes(l), ...extras(l)]) { const src = pic(m.name, m.category); if (!photos.has(src)) { const i = new Image(); i.src = src; photos.set(src, i); void i.decode().catch(() => undefined); } }
+    void priceCombos(l);
+  }
+}
 async function priceCombos(l: Lane) {
   const todo = combos(l).filter((c) => !prices.has(c.key)); if (!todo.length) return;
   await Promise.allSettled(todo.map(priceOf));
@@ -156,7 +164,7 @@ route('lane', (id) => {
   const head = `<div class="topbar"><button data-back aria-label="Back">${I.back}</button><span class="tb-t hdt"><b>${MARK}${NAME}</b><small>${esc(desk())}, Kaveri Institute</small></span><button data-go="search" aria-label="Search">${I.search}</button></div>${tabs}`;
   // A kitchen picked on another night may not be on this one.
   if (only[l] && !dishes(l).some((m) => m.kitchenId === only[l])) delete only[l];
-  if (!i?.run || !i.tt) { paint(`<div class="scr lane">${head}<div class="body">${ways}<div class="empty"><b>Switched off by your college</b><small>The other ways still work.</small></div></div>${tabbar('hub')}</div>`); return; }
+  if (!i?.run || !i.tt) { paint(`<div class="scr lane">${head}<div class="body ${inside ? 'in' : ''}">${ways}<div class="empty"><b>Switched off by your college</b><small>The other ways still work.</small></div></div>${tabbar('hub')}</div>`); return; }
   const okVeg = (m: MenuItem) => !ui.vegOnly || !nonVeg(m.name), side = sidesOnly(l);
   const one = only[l], list = dishes(l).filter((m) => okVeg(m) && (!one || m.kitchenId === one)), packs = extras(l).filter(okVeg), ks = [...new Set(list.map((m) => m.kitchenId))];
   const q = (m: MenuItem) => (cart.lane === l ? cart.lines[m.id] ?? 0 : 0);
@@ -168,7 +176,7 @@ route('lane', (id) => {
   const kitchens = ks.map((k) => { const ms = list.filter((m) => m.kitchenId === k); return `<h3 class="sec kh" data-k="${k}"><span>${esc(ms[0].kitchenName)}</span>${badge(k)}<small>${esc(whereIs(k))}</small></h3>${ms.map(row).join('')}`; });
   const rail = [...new Set(dishes(l).map((m) => m.kitchenId))].map((k) => { const ms = dishes(l).filter((m) => m.kitchenId === k), face = ms.find((m) => m.featured) ?? ms.find((m) => m.category === 'meal') ?? ms[0]; return `<button class="pl ${only[l] === k ? 'on' : ''}" data-k="p${k}" data-act="place" data-id="${k}" aria-pressed="${only[l] === k}"><img src="${pic(face.name, face.category)}" alt=""/><b>${esc(ms[0].kitchenName)}</b><small>${esc(whereIs(k))}</small></button>`; }).join('');
   paint(`
-    <div class="scr lane">${head}<div class="body">
+    <div class="scr lane">${head}<div class="body ${inside ? 'in' : ''}">
       ${ways}${times(l)}
       <div class="places">${rail}</div>
       ${one ? '' : together(l)}
@@ -177,8 +185,8 @@ route('lane', (id) => {
       ${side ? `<h2 class="pick-h">Goes well with dinner</h2>${shelf}${kitchens.join('')}` : `${kitchens[0] ?? ''}${shelf}${kitchens.slice(1).join('')}`}
       ${list.length || packs.length ? '' : `<div class="empty"><b>${ui.vegOnly ? 'Nothing veg on this run' : 'Sold out'}</b>${ui.vegOnly ? '<button class="alt sm" data-act="veg">Show everything</button>' : '<small>Try another place above.</small>'}</div>`}
     </div>${cart.lane === l && cartBar() || liveStrip()}${tabbar('hub')}</div>`);
-  void priceCombos(l);
-  if (l === 'L2') void loadBites().then(() => { const b = $('#bites'); if (b && page === 'lane/L2') b.innerHTML = biteCard(); });
+  warm();
+  void loadBites().then(() => { const b = $('#bites'); if (b && page === 'lane/L2') b.innerHTML = biteCard(); });
 });
 const bump = (d: number) => async (el: HTMLElement) => {
   const id = el.dataset.id!, l = (el.dataset.lane as Lane | undefined) ?? (page.startsWith('lane/') ? page.slice(5) as Lane : cart.lane), c = d > 0 ? clash(id, l) : null, was = JSON.stringify(cart);
